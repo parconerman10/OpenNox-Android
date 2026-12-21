@@ -31,8 +31,8 @@ jobs:
           mkdir -p app/src/main/jniLibs/arm64-v8a
           mkdir -p native-deps/include native-deps/pkgconfig
 
-          # 1. Build SDL2
-          git clone --depth 1 "https://${GH_HOST}/libsdl-org/SDL.git" -b release-2.30.x sdl2
+          # 1. Build SDL2 2.26.5 (compatible sa go-sdl2 v0.5.0-alpha.4)
+          git clone --depth 1 "https://${GH_HOST}/libsdl-org/SDL.git" -b release-2.26.5 sdl2
           cp -r sdl2/android-project/app/src/main/java/org app/src/main/java/
           "$NDK_DIR/ndk-build" NDK_PROJECT_PATH=./sdl2 APP_BUILD_SCRIPT=./sdl2/Android.mk APP_ABI=arm64-v8a APP_PLATFORM=android-24
           cp sdl2/libs/arm64-v8a/libSDL2.so app/src/main/jniLibs/arm64-v8a/
@@ -49,14 +49,14 @@ jobs:
           cp openal-build/libopenal.so app/src/main/jniLibs/arm64-v8a/
           cp -r openal-src/include/AL native-deps/include/
 
-          # 3. Create pkg-config files for Go CGO
+          # 3. Create pkg-config files (sdl2.pc, openal.pc, gl.pc)
           cat << EOF > native-deps/pkgconfig/sdl2.pc
           prefix=$GITHUB_WORKSPACE/native-deps
           libdir=$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a
           includedir=\${prefix}/include
           Name: sdl2
           Description: SDL2 Android
-          Version: 2.30.0
+          Version: 2.26.5
           Libs: -L\${libdir} -lSDL2 -llog -landroid
           Cflags: -I\${includedir}
           EOF
@@ -70,6 +70,14 @@ jobs:
           Version: 1.23.0
           Libs: -L\${libdir} -lopenal
           Cflags: -I\${includedir} -I\${includedir}/AL
+          EOF
+
+          cat << EOF > native-deps/pkgconfig/gl.pc
+          Name: gl
+          Description: Android OpenGL ES 2
+          Version: 2.0
+          Libs: -lGLESv2
+          Cflags:
           EOF
 
           # 4. Clone & Build OpenNox main package

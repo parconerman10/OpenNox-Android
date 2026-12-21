@@ -49,19 +49,19 @@ jobs:
           cp openal-build/libopenal.so app/src/main/jniLibs/arm64-v8a/
           cp -r openal-src/include/AL native-deps/include/
 
-          # 3. Clone & Build OpenNox
+          # 3. Clone & Build OpenNox main package
           git clone --depth 1 "https://${GH_HOST}/opennox/opennox.git" opennox-src
           MOD_DIR=$(dirname $(find opennox-src -name "go.mod" | head -n 1))
-          echo "Found go.mod in: $MOD_DIR"
           cd "$MOD_DIR"
-          ls -la
+          MAIN_PKG=$(dirname $(grep -rl "package main" . | grep "\.go$" | grep -v "server" | grep -v "hd" | head -n 1))
+          echo "Building main package at: $MAIN_PKG"
 
           GOOS=android GOARCH=arm64 CGO_ENABLED=1 \
           CC="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" \
           CXX="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang++" \
           CGO_CFLAGS="-I$GITHUB_WORKSPACE/native-deps/include" \
           CGO_LDFLAGS="-L$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a -lSDL2 -lopenal -llog -landroid" \
-          go build -buildmode=c-shared -o "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libopennox.so" .
+          go build -buildmode=c-shared -o "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libopennox.so" "$MAIN_PKG"
 
       - name: Initialize Gradle Wrapper & Build APK
         run: |

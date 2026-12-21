@@ -29,7 +29,7 @@ jobs:
         run: |
           NDK_DIR="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
           mkdir -p app/src/main/jniLibs/arm64-v8a
-          mkdir -p native-deps/include native-deps/pkgconfig
+          mkdir -p native-deps/include/GL native-deps/pkgconfig
 
           # 1. Build SDL2 2.30.x
           git clone --depth 1 "https://${GH_HOST}/libsdl-org/SDL.git" -b release-2.30.x sdl2
@@ -49,7 +49,17 @@ jobs:
           cp openal-build/libopenal.so app/src/main/jniLibs/arm64-v8a/
           cp -r openal-src/include/AL native-deps/include/
 
-          # 3. Create pkg-config files
+          # 3. Create GL/glx.h stub & pkg-config files for Android GLES
+          cat << 'EOF' > native-deps/include/GL/glx.h
+          #ifndef _DUMMY_GLX_H
+          #define _DUMMY_GLX_H
+          #include <EGL/egl.h>
+          static inline void* glXGetProcAddress(const unsigned char* name) {
+              return (void*)eglGetProcAddress((const char*)name);
+          }
+          #endif
+          EOF
+
           cat << EOF > native-deps/pkgconfig/sdl2.pc
           prefix=$GITHUB_WORKSPACE/native-deps
           libdir=$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a
@@ -73,11 +83,13 @@ jobs:
           EOF
 
           cat << EOF > native-deps/pkgconfig/gl.pc
+          prefix=$GITHUB_WORKSPACE/native-deps
+          includedir=\${prefix}/include
           Name: gl
           Description: Android OpenGL ES 2
           Version: 2.0
-          Libs: -lGLESv2
-          Cflags:
+          Libs: -lGLESv2 -lEGL
+          Cflags: -I\${includedir}
           EOF
 
           # 4. Clone OpenNox, patch go-sdl2 SDL_bool, and build
@@ -85,9 +97,10 @@ jobs:
           MOD_DIR=$(dirname $(find opennox-src -name "go.mod" | head -n 1))
           cd "$MOD_DIR"
           go mod download
-          GOSDL_DIR=$(go list -m -f '{{.Dir}}' "${GH_HOST}/veandco/go-sdl2")
-          chmod -R u+w "$GOSDL_DIR"
-          sed -i 's/return bool(C.SDL_AndroidRequestPermission(cPermission))/return C.SDL_AndroidRequestPermission(cPermission) != 0/' "$GOSDL_DIR/sdl/system_android.go"
+          SYS_ANDROID=$(find $(go env GOPATH)/pkg/mod -name "system_android.go" | head -n 1)
+          echo "Patching: $SYS_ANDROID"
+          chmod u+w "$SYS_ANDROID"
+          sed -i 's/return bool(C.SDL_AndroidRequestPermission(cPermission))/return C.SDL_AndroidRequestPermission(cPermission) != 0/' "$SYS_ANDROID"
 
           MAIN_PKG=$(dirname $(grep -rl "package main" . | grep "\.go$" | grep -v "server" | grep -v "hd" | head -n 1))
           PKG_CONFIG_PATH="$GITHUB_WORKSPACE/native-deps/pkgconfig" \

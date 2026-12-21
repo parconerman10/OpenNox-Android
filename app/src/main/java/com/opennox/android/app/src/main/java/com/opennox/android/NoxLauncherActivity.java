@@ -1,1 +1,0 @@
-NoxLauncherActivity.java

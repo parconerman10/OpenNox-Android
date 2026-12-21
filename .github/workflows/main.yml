@@ -31,8 +31,8 @@ jobs:
           mkdir -p app/src/main/jniLibs/arm64-v8a
           mkdir -p native-deps/include native-deps/pkgconfig
 
-          # 1. Build SDL2 2.26.5 (compatible sa go-sdl2 v0.5.0-alpha.4)
-          git clone --depth 1 "https://${GH_HOST}/libsdl-org/SDL.git" -b release-2.26.5 sdl2
+          # 1. Build SDL2 2.30.x (compatible sa NDK 30)
+          git clone --depth 1 "https://${GH_HOST}/libsdl-org/SDL.git" -b release-2.30.x sdl2
           cp -r sdl2/android-project/app/src/main/java/org app/src/main/java/
           "$NDK_DIR/ndk-build" NDK_PROJECT_PATH=./sdl2 APP_BUILD_SCRIPT=./sdl2/Android.mk APP_ABI=arm64-v8a APP_PLATFORM=android-24
           cp sdl2/libs/arm64-v8a/libSDL2.so app/src/main/jniLibs/arm64-v8a/
@@ -49,14 +49,14 @@ jobs:
           cp openal-build/libopenal.so app/src/main/jniLibs/arm64-v8a/
           cp -r openal-src/include/AL native-deps/include/
 
-          # 3. Create pkg-config files (sdl2.pc, openal.pc, gl.pc)
+          # 3. Create pkg-config files
           cat << EOF > native-deps/pkgconfig/sdl2.pc
           prefix=$GITHUB_WORKSPACE/native-deps
           libdir=$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a
           includedir=\${prefix}/include
           Name: sdl2
           Description: SDL2 Android
-          Version: 2.26.5
+          Version: 2.30.0
           Libs: -L\${libdir} -lSDL2 -llog -landroid
           Cflags: -I\${includedir}
           EOF
@@ -80,12 +80,16 @@ jobs:
           Cflags:
           EOF
 
-          # 4. Clone & Build OpenNox main package
+          # 4. Clone OpenNox, patch go-sdl2 SDL_bool for SDL 2.30, and build
           git clone --depth 1 "https://${GH_HOST}/opennox/opennox.git" opennox-src
           MOD_DIR=$(dirname $(find opennox-src -name "go.mod" | head -n 1))
           cd "$MOD_DIR"
-          MAIN_PKG=$(dirname $(grep -rl "package main" . | grep "\.go$" | grep -v "server" | grep -v "hd" | head -n 1))
+          go mod download
+          GOSDL_DIR=$(go list -m -f '{{.Dir}}' https://github.com)
+          chmod -R u+w "$GOSDL_DIR"
+          sed -i 's/return bool(C.SDL_AndroidRequestPermission(cPermission))/return C.SDL_AndroidRequestPermission(cPermission) != 0/' "$GOSDL_DIR/sdl/system_android.go"
 
+          MAIN_PKG=$(dirname $(grep -rl "package main" . | grep "\.go$" | grep -v "server" | grep -v "hd" | head -n 1))
           PKG_CONFIG_PATH="$GITHUB_WORKSPACE/native-deps/pkgconfig" \
           GOOS=android GOARCH=arm64 CGO_ENABLED=1 \
           CC="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" \

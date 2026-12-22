@@ -1,243 +1,99 @@
-package com.parconerman10.opennox;
+name: Build OpenNox Android APK
 
-import android.content.Context;
-import android.content.SharedPreferences;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
-import android.view.KeyEvent;
-import android.view.MotionEvent;
-import android.view.View;
-import org.libsdl.app.SDLActivity;
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+jobs:
+  build:
+    runs-on: ubuntu-latest
 
-public class TouchOverlayView extends View {
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
-    private static class HudButton {
-        String id;
-        String label;
-        float cx, cy, radius;
-        int color;
-        int keyCode;
-        int mouseButton;
-        boolean alsoLeftClick;
-        boolean pressed = false;
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
 
-        HudButton(String id, String label, float cx, float cy, float radius, int color, int keyCode, int mouseButton, boolean alsoLeftClick) {
-            this.id = id;
-            this.label = label;
-            this.cx = cx;
-            this.cy = cy;
-            this.radius = radius;
-            this.color = color;
-            this.keyCode = keyCode;
-            this.mouseButton = mouseButton;
-            this.alsoLeftClick = alsoLeftClick;
-        }
+      - name: Install NDK, CMake & Ninja
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_SDK_DIR=$SDK_DIR" >> $GITHUB_ENV
+          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --install "ndk;26.1.10909125" "cmake;3.22.1" "platforms;android-34" "build-tools;34.0.0"
 
-        boolean contains(float x, float y) {
-            float dx = x - cx;
-            float dy = y - cy;
-            return (dx * dx + dy * dy) <= (radius * radius * 1.2f);
-        }
-    }
+      - name: Clone & Build OpenNox + SDL2
+        run: |
+          NDK_DIR="$ANDROID_SDK_DIR/ndk/26.1.10909125"
+          CMAKE_BIN="$ANDROID_SDK_DIR/cmake/3.22.1/bin/cmake"
+          NINJA_BIN="$(which ninja)"
 
-    private final List<HudButton> buttons = new ArrayList<>();
-    private final Map<Integer, HudButton> activePointers = new HashMap<>();
-    private final SharedPreferences prefs;
+          mkdir -p native-deps/include
 
-    private boolean editMode = false;
-    private HudButton draggingButton = null;
+          cat << 'EOF' > native-deps/include/glob.h
+          #ifndef _GLOB_H
+          #define _GLOB_H
 
-    private int currentSkillSet = 1;
-    private HudButton setCycleBtn;
+          #ifndef __ASSEMBLER__
 
-    // D2R-Style Floating / Relative Analog Stick (Kaliwang Bahagi ng Screen)
-    private float stickBaseX, stickBaseY, stickBaseR;
-    private float stickKnobX, stickKnobY;
-    private int stickPointerId = -1;
-    private boolean stickActive = false;
-    private float cursorX, cursorY;
+          #include <stddef.h>
 
-    private final Paint circlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+          typedef struct {
+              size_t gl_pathc;
+              char **gl_pathv;
+              size_t gl_offs;
+          } glob_t;
 
-    public TouchOverlayView(Context context) {
-        super(context);
-        prefs = context.getSharedPreferences("nox_hud_prefs_v2", Context.MODE_PRIVATE);
+          static inline int glob(const char *pattern, int flags, int (*errfunc)(const char *, int), glob_t *pglob) {
+              return 3;
+          }
 
-        strokePaint.setStyle(Paint.Style.STROKE);
-        strokePaint.setStrokeWidth(3f);
+          static inline void globfree(glob_t *pglob) {}
 
-        textPaint.setColor(Color.WHITE);
-        textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setFakeBoldText(true);
-    }
+          #endif
 
-    public void setEditMode(boolean enabled) {
-        this.editMode = enabled;
-        draggingButton = null;
-        if (!enabled) {
-            savePositions();
-        }
-        invalidate();
-    }
+          #endif
+          EOF
 
-    private void savePositions() {
-        SharedPreferences.Editor ed = prefs.edit();
-        for (HudButton b : buttons) {
-            ed.putFloat("btn_x_" + b.id, b.cx);
-            ed.putFloat("btn_y_" + b.id, b.cy);
-        }
-        ed.apply();
-    }
+          GH_BASE="https://github.com"
 
-    private void loadSavedPositions() {
-        for (HudButton b : buttons) {
-            b.cx = prefs.getFloat("btn_x_" + b.id, b.cx);
-            b.cy = prefs.getFloat("btn_y_" + b.id, b.cy);
-        }
-    }
+          if [ ! -d "SDL2" ]; then
+            git clone --depth 1 --branch release-2.30.0 "${GH_BASE}/libsdl-org/SDL.git" SDL2
+          fi
 
-    @Override
-    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-        super.onSizeChanged(w, h, oldw, oldh);
-        buttons.clear();
+          if [ ! -d "opennox" ]; then
+            git clone --depth 1 "${GH_BASE}/noxworld-dev/opennox.git" opennox
+          fi
 
-        float unit = Math.min(w, h);
-        cursorX = w * 0.5f;
-        cursorY = h * 0.5f;
+          "$CMAKE_BIN" -S . -B build-android -G Ninja \
+            -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=armeabi-v7a \
+            -DANDROID_PLATFORM=android-24 \
+            -DCMAKE_C_FLAGS="-I$(pwd)/native-deps/include" \
+            -DCMAKE_CXX_FLAGS="-I$(pwd)/native-deps/include"
+          "$CMAKE_BIN" --build build-android -j$(nproc)
 
-        // Radius ng D2R floating analog stick
-        stickBaseR = unit * 0.125f;
-        stickBaseX = stickBaseR + unit * 0.14f;
-        stickBaseY = h - stickBaseR - unit * 0.24f;
-        stickKnobX = stickBaseX;
-        stickKnobY = stickBaseY;
+          mkdir -p app/src/main/jniLibs/armeabi-v7a
+          find build-android -name "*.so" -exec cp {} app/src/main/jniLibs/armeabi-v7a/ \;
 
-        // 1. Ibinabang SWAP at MAP sa Gitnang-Kaliwa (para maluwag ang buong itaas-kaliwa para sa buffs)
-        float utilR = unit * 0.046f;
-        float leftUtilX = utilR + unit * 0.035f;
-        float swapY = h * 0.54f;
-        float mapY = swapY + utilR * 2.25f;
-        buttons.add(new HudButton("swap", "SWAP", leftUtilX, swapY, utilR, Color.argb(145, 80, 120, 160), KeyEvent.KEYCODE_TAB, 0, false));
-        buttons.add(new HudButton("map", "MAP", leftUtilX, mapY, utilR, Color.argb(145, 80, 140, 110), KeyEvent.KEYCODE_M, 0, false));
+      - name: Initialize Gradle Wrapper & Build APK
+        run: |
+          if [ ! -f "./gradlew" ]; then
+            gradle wrapper --gradle-version 8.5
+          fi
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --stacktrace
 
-        // 2. Itaas-Kanan: INV (kaliwa) at SET (kanan) sa kaliwa ng target cage
-        float topY = utilR + unit * 0.035f;
-        buttons.add(new HudButton("inv", "INV", w - utilR * 3.3f - unit * 0.22f, topY, utilR, Color.argb(140, 150, 120, 70), KeyEvent.KEYCODE_I, 0, false));
-        buttons.add(new HudButton("set", "SET", w - utilR - unit * 0.22f, topY, utilR, Color.argb(140, 100, 100, 100), KeyEvent.KEYCODE_ESCAPE, 0, false));
-
-        // 3. Inner Action Cluster (sa kaliwa ng HP/MP tubes)
-        float atkR = unit * 0.105f;
-        float atkX = w - atkR - unit * 0.18f;
-        float atkY = h - atkR - unit * 0.09f;
-        buttons.add(new HudButton("atk", "ATK", atkX, atkY, atkR, Color.argb(165, 190, 55, 55), 0, 1, false));
-
-        float smallActionR = unit * 0.06f;
-        float jumpX = atkX - atkR - smallActionR - unit * 0.025f;
-        float jumpY = atkY + (atkR - smallActionR) * 0.45f;
-        buttons.add(new HudButton("jump", "JUMP/ACT", jumpX, jumpY, smallActionR, Color.argb(155, 65, 155, 95), KeyEvent.KEYCODE_SPACE, 0, true));
-
-        float moveX = atkX;
-        float moveY = atkY - atkR - smallActionR - unit * 0.025f;
-        buttons.add(new HudButton("move", "MOVE", moveX, moveY, smallActionR, Color.argb(155, 60, 130, 195), 0, 3, false));
-
-        // 4. Outer Ring ng 5 Skills (1 - 5)
-        float spR = unit * 0.048f;
-        int[] spellKeys = {KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_F, KeyEvent.KEYCODE_G};
-        String[] spellLabels = {"1", "2", "3", "4", "5"};
-        float ringRadius = atkR + smallActionR * 1.95f + spR * 1.1f;
-        for (int i = 0; i < 5; i++) {
-            double angle = Math.toRadians(178 - (i * 21));
-            float sx = atkX + (float) (Math.cos(angle) * ringRadius);
-            float sy = atkY - (float) (Math.sin(angle) * ringRadius);
-            buttons.add(new HudButton("sp" + (i + 1), spellLabels[i], sx, sy, spR, Color.argb(150, 110, 80, 175), spellKeys[i], 0, false));
-        }
-
-        // 5. Single Skill Set Cycle Button (SET: I -> II -> III)
-        float setBtnR = unit * 0.048f;
-        float setBtnX = atkX - ringRadius * 0.55f;
-        float setBtnY = atkY - ringRadius - setBtnR * 0.8f;
-        setCycleBtn = new HudButton("skillset", getSetLabel(), setBtnX, setBtnY, setBtnR, Color.argb(160, 170, 130, 50), 0, 0, false);
-        buttons.add(setCycleBtn);
-
-        // 6. Gitnang-Kanan (3 Potions): HP/FOOD, MP, ANTIDOTE
-        float potR = unit * 0.048f;
-        float potX = w - potR - unit * 0.035f;
-        float hpY = h * 0.30f;
-        float mpY = hpY + potR * 2.25f;
-        float antiY = mpY + potR * 2.25f;
-        buttons.add(new HudButton("hp", "HP/FOOD", potX, hpY, potR, Color.argb(165, 200, 45, 45), KeyEvent.KEYCODE_H, 0, false));
-        buttons.add(new HudButton("mp", "MP", potX, mpY, potR, Color.argb(165, 45, 95, 210), KeyEvent.KEYCODE_Q, 0, false));
-        buttons.add(new HudButton("anti", "ANTIDOTE", potX, antiY, potR, Color.argb(165, 45, 165, 75), KeyEvent.KEYCODE_C, 0, false));
-
-        loadSavedPositions();
-    }
-
-    private String getSetLabel() {
-        if (currentSkillSet == 1) return "SET: I";
-        if (currentSkillSet == 2) return "SET: II";
-        return "SET: III";
-    }
-
-    private void cycleSkillSet() {
-        currentSkillSet = (currentSkillSet % 3) + 1;
-        if (setCycleBtn != null) {
-            setCycleBtn.label = getSetLabel();
-        }
-        int fKey = (currentSkillSet == 1) ? KeyEvent.KEYCODE_F1 :
-                   (currentSkillSet == 2) ? KeyEvent.KEYCODE_F2 : KeyEvent.KEYCODE_F3;
-        SDLActivity.onNativeKeyDown(fKey);
-        SDLActivity.onNativeKeyUp(fKey);
-    }
-
-    @Override
-    protected void onDraw(Canvas canvas) {
-        super.onDraw(canvas);
-
-        // Lumilitaw lang ang D2R Floating Aim Stick kapag hinawakan o nasa Edit Mode
-        if (stickActive || editMode) {
-            circlePaint.setColor(Color.argb(75, 255, 255, 255));
-            strokePaint.setColor(editMode ? Color.YELLOW : Color.argb(170, 255, 255, 255));
-            canvas.drawCircle(stickBaseX, stickBaseY, stickBaseR, circlePaint);
-            canvas.drawCircle(stickBaseX, stickBaseY, stickBaseR, strokePaint);
-
-            circlePaint.setColor(Color.argb(160, 220, 240, 255));
-            canvas.drawCircle(stickKnobX, stickKnobY, stickBaseR * 0.42f, circlePaint);
-            textPaint.setTextSize(stickBaseR * 0.24f);
-            canvas.drawText("AIM", stickBaseX, stickBaseY + stickBaseR + 20f, textPaint);
-        }
-
-        for (HudButton btn : buttons) {
-            circlePaint.setColor(btn.pressed ? Color.argb(230, 255, 215, 0) : btn.color);
-            strokePaint.setColor(editMode ? Color.YELLOW : Color.argb(180, 255, 255, 255));
-            canvas.drawCircle(btn.cx, btn.cy, btn.radius, circlePaint);
-            canvas.drawCircle(btn.cx, btn.cy, btn.radius, strokePaint);
-
-            textPaint.setTextSize(btn.radius * 0.38f);
-            canvas.drawText(btn.label, btn.cx, btn.cy + (textPaint.getTextSize() * 0.35f), textPaint);
-        }
-    }
-
-    @Override
-    public boolean onTouchEvent(MotionEvent event) {
-        int action = event.getActionMasked();
-        int pointerIndex = event.getActionIndex();
-        int pointerId = event.getPointerId(pointerIndex);
-        float x = event.getX(pointerIndex);
-        float y = event.getY(pointerIndex);
-
-        if (editMode) {
-            switch (action) {
-                case MotionEvent.ACTION_DOWN:
-                    HudButton hit = findButtonAt(x, y);
-                    if (hit != null) {
-                        draggingButton = hit;
-                        return true;
-                    }
+      - name: Upload OpenNox Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenNox-Android-Debug-APK
+          path: app/build/outputs/apk/debug/*.apk

@@ -43,7 +43,7 @@ jobs:
           SYSROOT_INC="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include"
           ROOT_DIR="$(pwd)"
 
-          mkdir -p native-deps/include native-deps/pkgconfig app/src/main/jniLibs/armeabi-v7a
+          mkdir -p native-deps/include/GL native-deps/pkgconfig app/src/main/jniLibs/armeabi-v7a
 
           cat << 'EOF' > native-deps/include/glob.h
           #ifndef _GLOB_H
@@ -81,6 +81,22 @@ jobs:
 
           #endif
 
+          #endif
+          EOF
+
+          # Android EGL bridge para sa go-gl (kapalit ng desktop X11 GL/glx.h)
+          cat << 'EOF' > native-deps/include/GL/glx.h
+          #ifndef _GLX_ANDROID_STUB_H
+          #define _GLX_ANDROID_STUB_H
+          #include <EGL/egl.h>
+          #include <GLES3/gl3.h>
+          typedef void (*__GLXextFuncPtr)(void);
+          static inline __GLXextFuncPtr glXGetProcAddress(const unsigned char *procName) {
+              return (__GLXextFuncPtr)eglGetProcAddress((const char *)procName);
+          }
+          static inline __GLXextFuncPtr glXGetProcAddressARB(const unsigned char *procName) {
+              return (__GLXextFuncPtr)eglGetProcAddress((const char *)procName);
+          }
           #endif
           EOF
 
@@ -124,8 +140,8 @@ jobs:
           Name: gl
           Description: Android OpenGL ES
           Version: 2.0
-          Libs: -lGLESv2
-          Cflags: -I\${includedir}
+          Libs: -lGLESv2 -lEGL
+          Cflags: -I${ROOT_DIR}/native-deps/include -I\${includedir}
           EOF
 
           # 2. Clone & Build OpenAL-Soft (libopenal.so)
@@ -158,7 +174,7 @@ jobs:
           Cflags: -I\${includedir} -I\${includedir}/AL
           EOF
 
-          # 3. Clone OpenNox & I-download + I-patch ang go-sdl2 Android bug
+          # 3. Clone OpenNox & I-unlock + I-patch ang go-sdl2 Android bug
           if [ ! -d "opennox" ]; then
             git clone --depth 1 "${GH_BASE}/noxworld-dev/opennox.git" opennox
           fi
@@ -166,7 +182,7 @@ jobs:
           cd opennox/src
           go mod download
           GOMODCACHE=$(go env GOMODCACHE)
-          find "$GOMODCACHE" -path "*go-sdl2*/sdl/system_android.go" -exec chmod +w {} \;
+          chmod -R +w "$GOMODCACHE"
           find "$GOMODCACHE" -path "*go-sdl2*/sdl/system_android.go" -exec sed -i 's/return C.SDL_AndroidRequestPermission(\([^)]*\))/return C.SDL_AndroidRequestPermission(\1) == C.SDL_TRUE/' {} \;
 
           MOD_PATH=$(awk '/^module /{print $2; exit}' go.mod)
@@ -213,7 +229,7 @@ jobs:
           CC="$TOOLCHAIN/armv7a-linux-androideabi24-clang" \
           CXX="$TOOLCHAIN/armv7a-linux-androideabi24-clang++" \
           CGO_CFLAGS="-I${ROOT_DIR}/native-deps/include -I${ROOT_DIR}/SDL2/include -I${ROOT_DIR}/openal-soft/include -I${ROOT_DIR}/openal-soft/include/AL -std=gnu11 -D_FORTIFY_SOURCE=0 -Wno-everything" \
-          CGO_LDFLAGS="-L${ROOT_DIR}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv2 -lOpenSLES" \
+          CGO_LDFLAGS="-L${ROOT_DIR}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv2 -lEGL -lOpenSLES" \
           go build -buildmode=c-shared -o "${ROOT_DIR}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
           cd "${ROOT_DIR}"
 

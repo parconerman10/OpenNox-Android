@@ -92,14 +92,13 @@ jobs:
           Cflags: -I\${includedir}
           EOF
 
-          # 4. Clone OpenNox, patch go-sdl2 SDL_bool, and build
+          # 4. Clone OpenNox, unlock folder permissions, patch go-sdl2, and build
           git clone --depth 1 "https://${GH_HOST}/opennox/opennox.git" opennox-src
           MOD_DIR=$(dirname $(find opennox-src -name "go.mod" | head -n 1))
           cd "$MOD_DIR"
           go mod download
           SYS_ANDROID=$(find $(go env GOPATH)/pkg/mod -name "system_android.go" | head -n 1)
-          echo "Patching: $SYS_ANDROID"
-          chmod u+w "$SYS_ANDROID"
+          chmod -R u+w "$(dirname "$SYS_ANDROID")"
           sed -i 's/return bool(C.SDL_AndroidRequestPermission(cPermission))/return C.SDL_AndroidRequestPermission(cPermission) != 0/' "$SYS_ANDROID"
 
           MAIN_PKG=$(dirname $(grep -rl "package main" . | grep "\.go$" | grep -v "server" | grep -v "hd" | head -n 1))

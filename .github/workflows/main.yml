@@ -40,6 +40,7 @@ jobs:
           CMAKE_BIN="$ANDROID_SDK_DIR/cmake/3.22.1/bin/cmake"
           NINJA_BIN="$(which ninja)"
           TOOLCHAIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          SYSROOT_INC="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include"
           ROOT_DIR="$(pwd)"
 
           mkdir -p native-deps/include native-deps/pkgconfig app/src/main/jniLibs/armeabi-v7a
@@ -101,7 +102,6 @@ jobs:
           "$CMAKE_BIN" --build build-sdl2 -j2
           find build-sdl2 -name "libSDL2.so" -exec cp {} app/src/main/jniLibs/armeabi-v7a/ \;
 
-          # Gumawa ng sdl2.pc para makita ng CGO pkg-config
           cat << EOF > native-deps/pkgconfig/sdl2.pc
           prefix=${ROOT_DIR}/SDL2
           exec_prefix=\${prefix}
@@ -112,6 +112,19 @@ jobs:
           Description: Simple DirectMedia Layer
           Version: 2.30.0
           Libs: -L\${libdir} -lSDL2
+          Cflags: -I\${includedir}
+          EOF
+
+          cat << EOF > native-deps/pkgconfig/gl.pc
+          prefix=${SYSROOT_INC}
+          exec_prefix=\${prefix}
+          libdir=${SYSROOT_INC}
+          includedir=${SYSROOT_INC}
+
+          Name: gl
+          Description: Android OpenGL ES
+          Version: 2.0
+          Libs: -lGLESv2
           Cflags: -I\${includedir}
           EOF
 
@@ -145,12 +158,17 @@ jobs:
           Cflags: -I\${includedir} -I\${includedir}/AL
           EOF
 
-          # 3. Clone OpenNox & Gumawa ng Android SDL_main wrapper
+          # 3. Clone OpenNox & I-download + I-patch ang go-sdl2 Android bug
           if [ ! -d "opennox" ]; then
             git clone --depth 1 "${GH_BASE}/noxworld-dev/opennox.git" opennox
           fi
 
           cd opennox/src
+          go mod download
+          GOMODCACHE=$(go env GOMODCACHE)
+          find "$GOMODCACHE" -path "*go-sdl2*/sdl/system_android.go" -exec chmod +w {} \;
+          find "$GOMODCACHE" -path "*go-sdl2*/sdl/system_android.go" -exec sed -i 's/return C.SDL_AndroidRequestPermission(\([^)]*\))/return C.SDL_AndroidRequestPermission(\1) == C.SDL_TRUE/' {} \;
+
           MOD_PATH=$(awk '/^module /{print $2; exit}' go.mod)
           mkdir -p cmd/android_nox
           cat << EOF > cmd/android_nox/main.go

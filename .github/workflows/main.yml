@@ -1,202 +1,24 @@
-name: Build OpenNox Android APK
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://android.com">
 
-on:
-  push:
-    branches: [ main ]
-  workflow_dispatch:
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Repo
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          java-version: '17'
-          distribution: 'temurin'
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: '1.23'
-
-      - name: Clone & Build OpenNox + SDL2 + OpenAL for ARM32
-        env:
-          GH_HOST: "github.com"
-        run: |
-          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
-          mkdir -p app/src/main/jniLibs/armeabi-v7a
-          mkdir -p native-deps/include/GL native-deps/pkgconfig
-
-          # 1. Build SDL2 2.30.x (armeabi-v7a)
-          git clone --depth 1 "https://${GH_HOST}/libsdl-org/SDL.git" -b release-2.30.x sdl2
-          cp -r sdl2/android-project/app/src/main/java/org app/src/main/java/
-          "$NDK_DIR/ndk-build" NDK_PROJECT_PATH=./sdl2 APP_BUILD_SCRIPT=./sdl2/Android.mk APP_ABI=armeabi-v7a APP_PLATFORM=android-24
-          cp sdl2/libs/armeabi-v7a/libSDL2.so app/src/main/jniLibs/armeabi-v7a/
-          cp -r sdl2/include/* native-deps/include/
-
-          # 2. Build OpenAL-Soft for Android ARM32
-          git clone --depth 1 "https://${GH_HOST}/kcat/openal-soft.git" openal-src
-          cmake -S openal-src -B openal-build \
-            -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=armeabi-v7a \
-            -DANDROID_PLATFORM=android-24 \
-            -DALSOFT_UTILS=OFF -DALSOFT_EXAMPLES=OFF -DALSOFT_TESTS=OFF
-          cmake --build openal-build -j$(nproc)
-          cp openal-build/libopenal.so app/src/main/jniLibs/armeabi-v7a/
-          cp -r openal-src/include/AL native-deps/include/
-
-          # 3. Create GL/glx.h & glob.h stubs (guarded from assembly) + pkg-config files
-          cat << 'EOF' > native-deps/include/GL/glx.h
-          #ifndef _DUMMY_GLX_H
-          #define _DUMMY_GLX_H
-          #include <EGL/egl.h>
-          typedef unsigned char GLubyte;
-          static inline void* glXGetProcAddress(const GLubyte* name) {
-              return (void*)eglGetProcAddress((const char*)name);
-          }
-          #endif
-          EOF
-
-          cat << 'EOF' > native-deps/include/glob.h
-          #ifndef __ASSEMBLER__
-          #ifndef _DUMMY_GLOB_H
-          #define _DUMMY_GLOB_H
-          #include <stddef.h>
-          #define GLOB_ERR      (1 << 0)
-          #define GLOB_MARK     (1 << 1)
-          #define GLOB_NOSORT   (1 << 2)
-          #define GLOB_NOCHECK  (1 << 4)
-          #define GLOB_NOESCAPE (1 << 6)
-          #define GLOB_NOMATCH  3
-          typedef struct {
-              size_t gl_pathc;
-              char **gl_pathv;
-              size_t gl_offs;
-          } glob_t;
-          static inline int glob(const char *pattern, int flags, int (*errfunc)(const char *, int), glob_t *pglob) {
-              if (pglob) { pglob->gl_pathc = 0; pglob->gl_pathv = NULL; }
-              return GLOB_NOMATCH;
-          }
-          static inline void globfree(glob_t *pglob) {}
-          #endif
-          #endif
-          EOF
-
-          cat << EOF > native-deps/pkgconfig/sdl2.pc
-          prefix=$GITHUB_WORKSPACE/native-deps
-          libdir=$GITHUB_WORKSPACE/app/src/main/jniLibs/armeabi-v7a
-          includedir=\${prefix}/include
-          Name: sdl2
-          Description: SDL2 Android
-          Version: 2.30.0
-          Libs: -L\${libdir} -lSDL2 -llog -landroid
-          Cflags: -I\${includedir}
-          EOF
-
-          cat << EOF > native-deps/pkgconfig/openal.pc
-          prefix=$GITHUB_WORKSPACE/native-deps
-          libdir=$GITHUB_WORKSPACE/app/src/main/jniLibs/armeabi-v7a
-          includedir=\${prefix}/include
-          Name: openal
-          Description: OpenAL Soft Android
-          Version: 1.23.0
-          Libs: -L\${libdir} -lopenal
-          Cflags: -I\${includedir} -I\${includedir}/AL
-          EOF
-
-          cat << EOF > native-deps/pkgconfig/gl.pc
-          prefix=$GITHUB_WORKSPACE/native-deps
-          includedir=\${prefix}/include
-          Name: gl
-          Description: Android OpenGL ES 2
-          Version: 2.0
-          Libs: -lGLESv2 -lEGL
-          Cflags: -I\${includedir}
-          EOF
-
-          # 4. Clone OpenNox, patch go-sdl2, add SDL_main bridge, and build 32-bit ARM
-          git clone --depth 1 "https://${GH_HOST}/opennox/opennox.git" opennox-src
-          MOD_DIR=$(dirname $(find opennox-src -name "go.mod" | head -n 1))
-          cd "$MOD_DIR"
-          go mod download
-          SYS_ANDROID=$(find $(go env GOPATH)/pkg/mod -name "system_android.go" | head -n 1)
-          chmod -R u+w "$(dirname "$SYS_ANDROID")"
-          python3 -c '
-          p = "'"$SYS_ANDROID"'"
-          lines = open(p).readlines()
-          out = []
-          for l in lines:
-              if "SDL_AndroidRequestPermission" in l and "return" in l:
-                  out.append("\treturn C.SDL_AndroidRequestPermission(C.CString(permission)) != 0\n")
-              else:
-                  out.append(l)
-          open(p, "w").writelines(out)
-          '
-
-          cat << 'EOF' > cmd/opennox/sdl_android_bridge.go
-          //go:build android
-
-          package main
-
-          /*
-          #include <SDL.h>
-          */
-          import "C"
-          import "os"
-
-          //export SDL_main
-          func SDL_main(argc C.int, argv **C.char) C.int {
-              os.Chdir("/sdcard/Nox")
-              os.Args = []string{"opennox"}
-              main()
-              return 0
-          }
-          EOF
-
-          CGO_CFLAGS="-I$GITHUB_WORKSPACE/native-deps/include -include glob.h" \
-          CGO_CFLAGS_ALLOW=".*" \
-          PKG_CONFIG_PATH="$GITHUB_WORKSPACE/native-deps/pkgconfig" \
-          GOOS=android GOARCH=arm GOARM=7 CGO_ENABLED=1 \
-          CC="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi24-clang" \
-          CXX="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi24-clang++" \
-          go build -buildmode=c-shared -o "$GITHUB_WORKSPACE/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/opennox
-
-      - name: Initialize Gradle Wrapper & Build APK
-        run: |
-          sed -i "s/arm64-v8a/armeabi-v7a/g" app/build.gradle
-          cat << 'EOF' > settings.gradle
-          pluginManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
-          }
-          dependencyResolutionManagement {
-              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-              repositories {
-                  google()
-                  mavenCentral()
-              }
-          }
-          include ':app'
-          EOF
-
-          cat << 'EOF' > build.gradle
-          plugins {
-              id 'com.android.application' version '8.2.2' apply false
-          }
-          EOF
-
-          gradle wrapper --gradle-version 8.5
-          ./gradlew assembleDebug
-
-      - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: OpenNox-Android-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+    <application
+        android:label="Nox Android"
+        android:allowBackup="true"
+        android:requestLegacyExternalStorage="true"
+        android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+        <activity
+            android:name=".NoxLauncherActivity"
+            android:exported="true"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

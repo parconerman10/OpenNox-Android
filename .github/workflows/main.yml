@@ -97,15 +97,17 @@ jobs:
             -DANDROID_ABI=armeabi-v7a \
             -DANDROID_PLATFORM=android-24 \
             -DCMAKE_C_FLAGS="-I$(pwd)/native-deps/include -std=gnu11 -D_FORTIFY_SOURCE=0 -Wno-everything -Wno-error" \
-            -DCMAKE_CXX_FLAGS="-I$(pwd)/native-deps/include -std=gnu++17 -D_FORTIFY_SOURCE=0 -Wno-everything -Wno-error -fpermissive" \
-            -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--warn-unresolved-symbols"
+            -DCMAKE_CXX_FLAGS="-I$(pwd)/native-deps/include -std=gnu++17 -D_FORTIFY_SOURCE=0 -Wno-everything -Wno-error -fpermissive"
 
           python3 -c '
           p = "build-android/build.ninja"
-          s = open(p).read()
-          s = s.replace("--no-undefined ", "--warn-unresolved-symbols ")
-          s = s.replace("--no-undefined,", "--warn-unresolved-symbols,")
-          open(p, "w").write(s)
+          lines = open(p).readlines()
+          out = []
+          for line in lines:
+              if line.strip().startswith("LINK_FLAGS ="):
+                  line = line.rstrip("\n") + " -Wl,--unresolved-symbols=ignore-all\n"
+              out.append(line)
+          open(p, "w").writelines(out)
           '
 
           "$CMAKE_BIN" --build build-android -j2

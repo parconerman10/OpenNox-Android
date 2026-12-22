@@ -93,7 +93,7 @@ jobs:
           Cflags: -I\${includedir}
           EOF
 
-          # 4. Clone OpenNox, replace AndroidRequestPermission body cleanly, and build
+          # 4. Clone OpenNox, patch AndroidRequestPermission, and build
           git clone --depth 1 "https://${GH_HOST}/opennox/opennox.git" opennox-src
           MOD_DIR=$(dirname $(find opennox-src -name "go.mod" | head -n 1))
           cd "$MOD_DIR"
@@ -106,7 +106,7 @@ jobs:
           out = []
           for l in lines:
               if "SDL_AndroidRequestPermission" in l and "return" in l:
-                  out.append("\treturn C.SDL_AndroidRequestPermission((*C.char)(permission)) != 0\n")
+                  out.append("\treturn C.SDL_AndroidRequestPermission(C.CString(permission)) != 0\n")
               else:
                   out.append(l)
           open(p, "w").writelines(out)

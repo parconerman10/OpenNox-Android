@@ -141,7 +141,7 @@ jobs:
           func main() {}
           EOF
 
-          # 3. Build OpenNox Go + C engine bilang libopennox.so
+          # 3. Build OpenNox Go + C engine bilang libopennox.so (without -v spam para kitang-kita ang error line)
           CGO_ENABLED=1 \
           GOOS=android \
           GOARCH=arm \
@@ -150,7 +150,7 @@ jobs:
           CXX="$TOOLCHAIN/armv7a-linux-androideabi24-clang++" \
           CGO_CFLAGS="-I$(pwd)/../../native-deps/include -I$(pwd)/../../SDL2/include -std=gnu11 -D_FORTIFY_SOURCE=0 -Wno-everything" \
           CGO_LDFLAGS="-L$(pwd)/../../app/src/main/jniLibs/armeabi-v7a -lSDL2 -llog -landroid -lGLESv2 -lOpenSLES" \
-          go build -v -buildmode=c-shared -o ../../app/src/main/jniLibs/armeabi-v7a/libopennox.so ./cmd/android_nox
+          go build -buildmode=c-shared -o ../../app/src/main/jniLibs/armeabi-v7a/libopennox.so ./cmd/android_nox
           cd ../..
 
       - name: Initialize Gradle Wrapper & Build APK

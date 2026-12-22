@@ -85,22 +85,41 @@ jobs:
           printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n<style name="NoxFullscreenTheme" parent="@android:style/Theme.NoTitleBar.Fullscreen" />\n</resources>\n' > app/src/main/res/values/styles.xml
           printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n<style name="NoxFullscreenTheme" parent="@android:style/Theme.NoTitleBar.Fullscreen">\n<item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>\n</style>\n</resources>\n' > app/src/main/res/values-v28/styles.xml
 
-          sed -i 's|@android:style/Theme.NoTitleBar.Fullscreen|@style/NoxFullscreenTheme|g' app/src/main/AndroidManifest.xml || true
+          ACT_NAME="MainActivity"
+          if find app/src/main/java -name "NoxLauncherActivity.java" | grep -q .; then
+            ACT_NAME="NoxLauncherActivity"
+          fi
+
+          cat << EOF > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://android.com"
+              xmlns:tools="http://android.com">
+              <uses-feature android:glEsVersion="0x00020000" android:required="true" />
+              <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+              <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
+              <application
+                  android:allowBackup="true"
+                  android:label="OpenNox"
+                  android:requestLegacyExternalStorage="true"
+                  android:theme="@style/NoxFullscreenTheme"
+                  tools:replace="android:allowBackup,android:label,android:theme">
+                  <activity
+                      android:name=".${ACT_NAME}"
+                      android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+                      android:exported="true"
+                      android:launchMode="singleTask"
+                      android:screenOrientation="sensorLandscape">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
           find app/src/main/java -maxdepth 5 -name "*.java" ! -path "*org/libsdl*" -exec sed -i 's/super.onCreate(/java.io.File nb = new java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "noxrpg"); new java.io.File(nb, "save").mkdirs(); try { android.system.Os.setenv("NOX_DATA_DIR", nb.getAbsolutePath(), true); android.system.Os.setenv("HOME", nb.getAbsolutePath(), true); } catch (Exception ignored) {} if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) { android.view.WindowManager.LayoutParams lp = getWindow().getAttributes(); lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES; getWindow().setAttributes(lp); } super.onCreate(/g' {} \;
 
-          printf 'pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }\nrootProject.name = "OpenNox-Android"\ninclude ":app"\n' > settings.gradle
-          printf 'plugins { id "com.android.application" version "8.2.2" apply false }\n' > build.gradle
-          printf 'plugins { id "com.android.application" }\nandroid { namespace "com.parconerman10.opennox"; compileSdk 34; defaultConfig { applicationId "com.parconerman10.opennox"; minSdk 24; targetSdk 34; versionCode 1; versionName "1.0"; ndk { abiFilters "armeabi-v7a" } }; compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }; sourceSets { main { jniLibs.srcDirs = ["src/main/jniLibs"] } } }\ndependencies {}\n' > app/build.gradle
-
-          gradle wrapper --gradle-version 8.5
-          chmod +x ./gradlew
-          ./gradlew assembleDebug --stacktrace
-          mkdir -p apk_out
-          find app/build/outputs/apk -name "*.apk" -exec cp {} apk_out/ \;
-
-      - name: Upload OpenNox Debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: OpenNox-Android-Debug-APK
-          path: apk_out/*.apk
-          if-no-files-found: error

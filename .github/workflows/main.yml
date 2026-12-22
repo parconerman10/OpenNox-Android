@@ -93,7 +93,7 @@ jobs:
           Cflags: -I\${includedir}
           EOF
 
-          # 4. Clone OpenNox, patch go-sdl2 & 64-bit cnxz slice, add SDL_main bridge, and build
+          # 4. Clone OpenNox, patch go-sdl2 & legacy/cnxz, add SDL_main bridge, and build
           git clone --depth 1 "https://${GH_HOST}/opennox/opennox.git" opennox-src
           MOD_DIR=$(dirname $(find opennox-src -name "go.mod" | head -n 1))
           cd "$MOD_DIR"
@@ -112,8 +112,19 @@ jobs:
           open(p, "w").writelines(out)
           '
 
-          # Patch legacy/cnxz 64-bit array bound on Android ARM64
-          find legacy/cnxz -name "*.go" -exec sed -i 's/\*\[1\]byte/*[1 << 30]byte/g' {} +
+          # Print & patch legacy/cnxz files directly so 64-bit slice works on Android
+          head -n 35 legacy/cnxz/*.go
+          python3 -c '
+          import glob
+          for f in glob.glob("legacy/cnxz/*.go"):
+              s = open(f).read()
+              s = s.replace("1 << 0", "1 << 30").replace("const maxSize = 1", "const maxSize = 1 << 30")
+              if "//go:build" in s and "linux" in s and "android" not in s:
+                  s = s.replace("linux", "linux || android")
+              if "//go:build" in s and "!linux" in s and "!android" not in s:
+                  s = s.replace("!linux", "!linux && !android")
+              open(f, "w").write(s)
+          '
 
           # Add SDL_main entry point so Android SDLActivity launches OpenNox main()
           cat << 'EOF' > cmd/opennox/sdl_android_bridge.go

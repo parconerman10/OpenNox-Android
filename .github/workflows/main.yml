@@ -77,9 +77,9 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=armeabi-v7a \
             -DANDROID_PLATFORM=android-24 \
-            -DCMAKE_C_FLAGS="-I$(pwd)/native-deps/include -Wno-everything -Wno-error=int-conversion -Wno-error=incompatible-pointer-types -Wno-error=incompatible-function-pointer-types" \
-            -DCMAKE_CXX_FLAGS="-I$(pwd)/native-deps/include -Wno-everything -fpermissive"
-          "$CMAKE_BIN" --build build-android -j$(nproc)
+            -DCMAKE_C_FLAGS="-I$(pwd)/native-deps/include -std=gnu89 -Wno-everything -Wno-error" \
+            -DCMAKE_CXX_FLAGS="-I$(pwd)/native-deps/include -Wno-everything -Wno-error -fpermissive"
+          "$CMAKE_BIN" --build build-android -j2
 
           mkdir -p app/src/main/jniLibs/armeabi-v7a
           find build-android -name "*.so" -exec cp {} app/src/main/jniLibs/armeabi-v7a/ \;

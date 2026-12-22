@@ -57,12 +57,14 @@ jobs:
           #endif
           EOF
 
+          GH_BASE="https://github.com"
+
           if [ ! -d "SDL2" ]; then
-            git clone --depth 1 --branch release-2.30.0 https://github.com SDL2
+            git clone --depth 1 --branch release-2.30.0 "${GH_BASE}/libsdl-org/SDL.git" SDL2
           fi
 
           if [ ! -d "opennox" ]; then
-            git clone --depth 1 https://github.com opennox
+            git clone --depth 1 "${GH_BASE}/noxworld-dev/opennox.git" opennox
           fi
 
           cmake -S . -B build-android \

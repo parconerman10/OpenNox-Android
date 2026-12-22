@@ -28,20 +28,21 @@ jobs:
 
       - name: Install NDK, CMake & Ninja
         run: |
-          sudo apt-get update && sudo apt-get install -y ninja-build
+          sudo apt-get update && sudo apt-get install -y ninja-build pkg-config
           SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "ANDROID_SDK_DIR=$SDK_DIR" >> $GITHUB_ENV
           yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses || true
           "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --install "ndk;26.1.10909125" "cmake;3.22.1" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Clone & Build OpenNox + SDL2
+      - name: Clone & Build OpenNox + SDL2 + OpenAL
         run: |
           NDK_DIR="$ANDROID_SDK_DIR/ndk/26.1.10909125"
           CMAKE_BIN="$ANDROID_SDK_DIR/cmake/3.22.1/bin/cmake"
           NINJA_BIN="$(which ninja)"
           TOOLCHAIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          ROOT_DIR="$(pwd)"
 
-          mkdir -p native-deps/include
+          mkdir -p native-deps/include native-deps/pkgconfig app/src/main/jniLibs/armeabi-v7a
 
           cat << 'EOF' > native-deps/include/glob.h
           #ifndef _GLOB_H
@@ -84,17 +85,11 @@ jobs:
 
           GH_BASE="https://github.com"
 
+          # 1. Clone & Build SDL2 (libSDL2.so)
           if [ ! -d "SDL2" ]; then
             git clone --depth 1 --branch release-2.30.0 "${GH_BASE}/libsdl-org/SDL.git" SDL2
           fi
 
-          if [ ! -d "opennox" ]; then
-            git clone --depth 1 "${GH_BASE}/noxworld-dev/opennox.git" opennox
-          fi
-
-          mkdir -p app/src/main/jniLibs/armeabi-v7a
-
-          # 1. Build SDL2 shared library (libSDL2.so)
           "$CMAKE_BIN" -S SDL2 -B build-sdl2 -G Ninja \
             -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" \
             -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
@@ -106,7 +101,42 @@ jobs:
           "$CMAKE_BIN" --build build-sdl2 -j2
           find build-sdl2 -name "libSDL2.so" -exec cp {} app/src/main/jniLibs/armeabi-v7a/ \;
 
-          # 2. Kunin ang exact Go module name mula sa go.mod at gumawa ng Android SDL_main wrapper
+          # 2. Clone & Build OpenAL-Soft (libopenal.so) para sa audio ng OpenNox
+          if [ ! -d "openal-soft" ]; then
+            git clone --depth 1 --branch 1.23.1 "${GH_BASE}/kcat/openal-soft.git" openal-soft
+          fi
+
+          "$CMAKE_BIN" -S openal-soft -B build-openal -G Ninja \
+            -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=armeabi-v7a \
+            -DANDROID_PLATFORM=android-24 \
+            -DLIBTYPE=SHARED \
+            -DALSOFT_UTILS=OFF \
+            -DALSOFT_EXAMPLES=OFF \
+            -DALSOFT_TESTS=OFF
+          "$CMAKE_BIN" --build build-openal -j2
+          find build-openal -name "libopenal.so" -exec cp {} app/src/main/jniLibs/armeabi-v7a/ \;
+
+          # Gumawa ng openal.pc para makita ng CGO pkg-config
+          cat << EOF > native-deps/pkgconfig/openal.pc
+          prefix=${ROOT_DIR}/openal-soft
+          exec_prefix=\${prefix}
+          libdir=${ROOT_DIR}/app/src/main/jniLibs/armeabi-v7a
+          includedir=${ROOT_DIR}/openal-soft/include
+
+          Name: OpenAL
+          Description: OpenAL is a cross-platform 3D audio API
+          Version: 1.23.1
+          Libs: -L\${libdir} -lopenal
+          Cflags: -I\${includedir} -I\${includedir}/AL
+          EOF
+
+          # 3. Clone OpenNox & Gumawa ng Android SDL_main wrapper
+          if [ ! -d "opennox" ]; then
+            git clone --depth 1 "${GH_BASE}/noxworld-dev/opennox.git" opennox
+          fi
+
           cd opennox/src
           MOD_PATH=$(awk '/^module /{print $2; exit}' go.mod)
           mkdir -p cmd/android_nox
@@ -141,17 +171,18 @@ jobs:
           func main() {}
           EOF
 
-          # 3. Build OpenNox Go + C engine bilang libopennox.so (without -v spam para kitang-kita ang error line)
+          # 4. Build OpenNox Go + C engine bilang libopennox.so
+          PKG_CONFIG_PATH="${ROOT_DIR}/native-deps/pkgconfig" \
           CGO_ENABLED=1 \
           GOOS=android \
           GOARCH=arm \
           GOARM=7 \
           CC="$TOOLCHAIN/armv7a-linux-androideabi24-clang" \
           CXX="$TOOLCHAIN/armv7a-linux-androideabi24-clang++" \
-          CGO_CFLAGS="-I$(pwd)/../../native-deps/include -I$(pwd)/../../SDL2/include -std=gnu11 -D_FORTIFY_SOURCE=0 -Wno-everything" \
-          CGO_LDFLAGS="-L$(pwd)/../../app/src/main/jniLibs/armeabi-v7a -lSDL2 -llog -landroid -lGLESv2 -lOpenSLES" \
-          go build -buildmode=c-shared -o ../../app/src/main/jniLibs/armeabi-v7a/libopennox.so ./cmd/android_nox
-          cd ../..
+          CGO_CFLAGS="-I${ROOT_DIR}/native-deps/include -I${ROOT_DIR}/SDL2/include -I${ROOT_DIR}/openal-soft/include -I${ROOT_DIR}/openal-soft/include/AL -std=gnu11 -D_FORTIFY_SOURCE=0 -Wno-everything" \
+          CGO_LDFLAGS="-L${ROOT_DIR}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv2 -lOpenSLES" \
+          go build -buildmode=c-shared -o "${ROOT_DIR}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
+          cd "${ROOT_DIR}"
 
       - name: Initialize Gradle Wrapper & Build APK
         run: |

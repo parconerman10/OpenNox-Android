@@ -49,12 +49,13 @@ jobs:
           cp openal-build/libopenal.so app/src/main/jniLibs/arm64-v8a/
           cp -r openal-src/include/AL native-deps/include/
 
-          # 3. Create GL/glx.h stub & pkg-config files for Android GLES
+          # 3. Create GL/glx.h stub (with GLubyte) & pkg-config files
           cat << 'EOF' > native-deps/include/GL/glx.h
           #ifndef _DUMMY_GLX_H
           #define _DUMMY_GLX_H
           #include <EGL/egl.h>
-          static inline void* glXGetProcAddress(const unsigned char* name) {
+          typedef unsigned char GLubyte;
+          static inline void* glXGetProcAddress(const GLubyte* name) {
               return (void*)eglGetProcAddress((const char*)name);
           }
           #endif
@@ -92,14 +93,19 @@ jobs:
           Cflags: -I\${includedir}
           EOF
 
-          # 4. Clone OpenNox, unlock folder permissions, patch go-sdl2, and build
+          # 4. Clone OpenNox, patch go-sdl2 cleanly via Python, and build
           git clone --depth 1 "https://${GH_HOST}/opennox/opennox.git" opennox-src
           MOD_DIR=$(dirname $(find opennox-src -name "go.mod" | head -n 1))
           cd "$MOD_DIR"
           go mod download
           SYS_ANDROID=$(find $(go env GOPATH)/pkg/mod -name "system_android.go" | head -n 1)
           chmod -R u+w "$(dirname "$SYS_ANDROID")"
-          sed -i 's/return bool(C.SDL_AndroidRequestPermission(cPermission))/return C.SDL_AndroidRequestPermission(cPermission) != 0/' "$SYS_ANDROID"
+          python3 -c '
+          p = "'"$SYS_ANDROID"'"
+          s = open(p).read()
+          s = s.replace("return bool(C.SDL_AndroidRequestPermission(cPermission))", "return C.SDL_AndroidRequestPermission(cPermission) != 0")
+          open(p, "w").write(s)
+          '
 
           MAIN_PKG=$(dirname $(grep -rl "package main" . | grep "\.go$" | grep -v "server" | grep -v "hd" | head -n 1))
           PKG_CONFIG_PATH="$GITHUB_WORKSPACE/native-deps/pkgconfig" \

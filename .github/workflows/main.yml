@@ -185,10 +185,13 @@ jobs:
           python3 -c '
           import glob, os
           for p in glob.glob(os.environ["GOMODCACHE"] + "/**/sdl/system_android.go", recursive=True):
-              s = open(p).read()
-              s = s.replace("return bool(C.SDL_AndroidRequestPermission(_permission))", "return C.SDL_AndroidRequestPermission(_permission) == C.SDL_TRUE")
-              s = s.replace("return C.SDL_AndroidRequestPermission(_permission)", "return C.SDL_AndroidRequestPermission(_permission) == C.SDL_TRUE")
-              open(p, "w").write(s)
+              lines = open(p).readlines()
+              out = []
+              for line in lines:
+                  if "SDL_AndroidRequestPermission" in line and "return" in line and "SDL_TRUE" not in line:
+                      line = line.rstrip("\n") + " == C.SDL_TRUE\n"
+                  out.append(line)
+              open(p, "w").writelines(out)
           '
 
           MOD_PATH=$(awk '/^module /{print $2; exit}' go.mod)

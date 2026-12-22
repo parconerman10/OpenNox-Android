@@ -1,6 +1,7 @@
-package com.opennox.android;
+package com.parconerman10.opennox;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -9,225 +10,235 @@ import android.view.MotionEvent;
 import android.view.View;
 import org.libsdl.app.SDLActivity;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
 public class TouchOverlayView extends View {
-    private Paint stickOuterPaint, stickCyanRim, stickInnerRim, stickKnobPaint;
-    private Paint atkFill, atkOuterRim, atkInnerRim;
-    private Paint jmpFill, jmpRim, skillFill, skillRim, hpFill, invFill, textPaint, subTextPaint;
 
-    private float stickCenterX, stickCenterY, stickRadius = 140;
-    private float knobX, knobY;
+    private static class HudButton {
+        String id;
+        String label;
+        float cx, cy, radius;
+        int color;
+        int keyCode;
+        int mouseButton;
+        boolean alsoLeftClick;
+        boolean isClassThemed;
+        boolean pressed = false;
+
+        HudButton(String id, String label, float cx, float cy, float radius, int color, int keyCode, int mouseButton, boolean alsoLeftClick, boolean isClassThemed) {
+            this.id = id;
+            this.label = label;
+            this.cx = cx;
+            this.cy = cy;
+            this.radius = radius;
+            this.color = color;
+            this.keyCode = keyCode;
+            this.mouseButton = mouseButton;
+            this.alsoLeftClick = alsoLeftClick;
+            this.isClassThemed = isClassThemed;
+        }
+
+        boolean contains(float x, float y) {
+            float dx = x - cx;
+            float dy = y - cy;
+            return (dx * dx + dy * dy) <= (radius * radius * 1.2f);
+        }
+    }
+
+    private final List<HudButton> buttons = new ArrayList<>();
+    private final Map<Integer, HudButton> activePointers = new HashMap<>();
+    private final SharedPreferences prefs;
+
+    private boolean editMode = false;
+    private HudButton draggingButton = null;
+
+    private int currentSkillSet = 1;
+    private int currentClassTheme = 0; // 0 = Warrior (Red), 1 = Conjurer (Green), 2 = Wizard (Blue)
+    private HudButton setCycleBtn;
+    private HudButton classThemeBtn;
+
+    private float stickBaseX, stickBaseY, stickBaseR;
+    private float stickKnobX, stickKnobY;
     private int stickPointerId = -1;
+    private boolean stickActive = false;
+    private float cursorX, cursorY;
 
-    private float atkX, atkY, atkRadius = 92;
-    private float skillRadius = 56, utilRadius = 46;
-    private float jmpX, jmpY, s1x, s1y, s2x, s2y, s3x, s3y;
-    private float hpX, hpY, invX, invY;
-
-    private float screenW = 1280, screenH = 720;
+    private final Paint circlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     public TouchOverlayView(Context context) {
         super(context);
+        prefs = context.getSharedPreferences("nox_hud_prefs_final", Context.MODE_PRIVATE);
 
-        // Original Nox Arcane Cyan Analog Stick
-        stickOuterPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        stickOuterPaint.setColor(Color.argb(55, 12, 24, 36));
+        strokePaint.setStyle(Paint.Style.STROKE);
+        strokePaint.setStrokeWidth(3f);
 
-        stickCyanRim = new Paint(Paint.ANTI_ALIAS_FLAG);
-        stickCyanRim.setStyle(Paint.Style.STROKE);
-        stickCyanRim.setStrokeWidth(3.5f);
-        stickCyanRim.setColor(Color.argb(175, 65, 215, 235)); // Arcane Cyan
-
-        stickInnerRim = new Paint(Paint.ANTI_ALIAS_FLAG);
-        stickInnerRim.setStyle(Paint.Style.STROKE);
-        stickInnerRim.setStrokeWidth(1.8f);
-        stickInnerRim.setColor(Color.argb(110, 180, 240, 255));
-
-        stickKnobPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        stickKnobPaint.setColor(Color.argb(130, 45, 165, 195));
-
-        // Main Attack: Hecubah Royal Violet + Silver-Cyan Double Ring
-        atkFill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        atkFill.setColor(Color.argb(165, 48, 22, 72));
-
-        atkOuterRim = new Paint(Paint.ANTI_ALIAS_FLAG);
-        atkOuterRim.setStyle(Paint.Style.STROKE);
-        atkOuterRim.setStrokeWidth(4.5f);
-        atkOuterRim.setColor(Color.argb(200, 175, 130, 235));
-
-        atkInnerRim = new Paint(Paint.ANTI_ALIAS_FLAG);
-        atkInnerRim.setStyle(Paint.Style.STROKE);
-        atkInnerRim.setStrokeWidth(2f);
-        atkInnerRim.setColor(Color.argb(150, 95, 225, 240));
-
-        // Jump: Electric Teal
-        jmpFill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        jmpFill.setColor(Color.argb(160, 18, 95, 110));
-
-        jmpRim = new Paint(Paint.ANTI_ALIAS_FLAG);
-        jmpRim.setStyle(Paint.Style.STROKE);
-        jmpRim.setStrokeWidth(3.5f);
-        jmpRim.setColor(Color.argb(200, 80, 235, 225));
-
-        // Skills: Deep Sapphire + Warm Amber Trim
-        skillFill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        skillFill.setColor(Color.argb(155, 24, 38, 78));
-
-        skillRim = new Paint(Paint.ANTI_ALIAS_FLAG);
-        skillRim.setStyle(Paint.Style.STROKE);
-        skillRim.setStrokeWidth(3.5f);
-        skillRim.setColor(Color.argb(190, 235, 175, 75));
-
-        // Heal (Ruby) & Inventory (Brass)
-        hpFill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        hpFill.setColor(Color.argb(155, 145, 28, 58));
-
-        invFill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        invFill.setColor(Color.argb(155, 95, 72, 32));
-
-        textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        textPaint.setColor(Color.rgb(242, 248, 255));
-        textPaint.setTextSize(27);
-        textPaint.setFakeBoldText(true);
+        textPaint.setColor(Color.WHITE);
         textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setShadowLayer(4f, 1f, 2f, Color.BLACK);
+        textPaint.setFakeBoldText(true);
+    }
 
-        subTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        subTextPaint.setColor(Color.rgb(130, 235, 245));
-        subTextPaint.setTextSize(19);
-        subTextPaint.setTextAlign(Paint.Align.CENTER);
-        subTextPaint.setShadowLayer(3f, 1f, 1f, Color.BLACK);
+    public void setEditMode(boolean enabled) {
+        this.editMode = enabled;
+        draggingButton = null;
+        if (!enabled) {
+            savePositions();
+        }
+        invalidate();
+    }
+
+    private void savePositions() {
+        SharedPreferences.Editor ed = prefs.edit();
+        for (HudButton b : buttons) {
+            ed.putFloat("btn_x_" + b.id, b.cx);
+            ed.putFloat("btn_y_" + b.id, b.cy);
+        }
+        ed.apply();
+    }
+
+    private void loadSavedPositions() {
+        for (HudButton b : buttons) {
+            b.cx = prefs.getFloat("btn_x_" + b.id, b.cx);
+            b.cy = prefs.getFloat("btn_y_" + b.id, b.cy);
+        }
     }
 
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        screenW = w;
-        screenH = h;
+        buttons.clear();
 
-        stickCenterX = w * 0.14f;
-        stickCenterY = h * 0.72f;
-        knobX = stickCenterX;
-        knobY = stickCenterY;
+        float unit = Math.min(w, h);
+        cursorX = w * 0.5f;
+        cursorY = h * 0.5f;
 
-        atkX = w * 0.88f;
-        atkY = h * 0.76f;
+        stickBaseR = unit * 0.125f;
+        stickBaseX = stickBaseR + unit * 0.14f;
+        stickBaseY = h - stickBaseR - unit * 0.24f;
+        stickKnobX = stickBaseX;
+        stickKnobY = stickBaseY;
 
-        jmpX = atkX - 185; jmpY = atkY + 15;   // JUMP (Space)
-        s1x  = atkX - 155; s1y  = atkY - 125;  // Skill 1 (A)
-        s2x  = atkX - 45;  s2y  = atkY - 195;  // Skill 2 (S)
-        s3x  = atkX + 85;  s3y  = atkY - 185;  // Skill 3 (D)
+        // 1. SWAP at MAP sa ilalim mismo ng Buffs sa itaas-kaliwa
+        float utilR = unit * 0.046f;
+        float underBuffY = unit * 0.16f;
+        buttons.add(new HudButton("swap", "SWAP", utilR + unit * 0.03f, underBuffY, utilR, Color.argb(145, 80, 120, 160), KeyEvent.KEYCODE_TAB, 0, false, false));
+        buttons.add(new HudButton("map", "MAP", utilR * 3.3f + unit * 0.03f, underBuffY, utilR, Color.argb(145, 80, 140, 110), KeyEvent.KEYCODE_M, 0, false, false));
 
-        hpX  = atkX - 305; hpY  = atkY - 5;    // Heal Potion (H)
-        invX = w * 0.92f;  invY = h * 0.14f; // Inventory (I)
+        // Class Theme Switcher (WAR / CON / WIZ) katabi ng MAP para mabago ang kulay ng controls
+        classThemeBtn = new HudButton("classtheme", getClassLabel(), utilR * 5.6f + unit * 0.03f, underBuffY, utilR, getClassColor(), 0, 0, false, true);
+        buttons.add(classThemeBtn);
+
+        // 2. Itaas-Kanan: INV (kaliwa) at SET (kanan) sa kaliwa ng target cage
+        float topY = utilR + unit * 0.035f;
+        buttons.add(new HudButton("inv", "INV", w - utilR * 3.3f - unit * 0.22f, topY, utilR, Color.argb(140, 150, 120, 70), KeyEvent.KEYCODE_I, 0, false, false));
+        buttons.add(new HudButton("set", "SET", w - utilR - unit * 0.22f, topY, utilR, Color.argb(140, 100, 100, 100), KeyEvent.KEYCODE_ESCAPE, 0, false, false));
+
+        // 3. Inner Action Cluster (sa kaliwa ng HP/MP tubes)
+        float atkR = unit * 0.105f;
+        float atkX = w - atkR - unit * 0.18f;
+        float atkY = h - atkR - unit * 0.09f;
+        buttons.add(new HudButton("atk", "ATK", atkX, atkY, atkR, getClassColor(), 0, 1, false, true));
+
+        float smallActionR = unit * 0.06f;
+        float jumpX = atkX - atkR - smallActionR - unit * 0.025f;
+        float jumpY = atkY + (atkR - smallActionR) * 0.45f;
+        buttons.add(new HudButton("jump", "JUMP/ACT", jumpX, jumpY, smallActionR, Color.argb(155, 65, 155, 95), KeyEvent.KEYCODE_SPACE, 0, true, false));
+
+        float moveX = atkX;
+        float moveY = atkY - atkR - smallActionR - unit * 0.025f;
+        buttons.add(new HudButton("move", "MOVE", moveX, moveY, smallActionR, Color.argb(155, 60, 130, 195), 0, 3, false, false));
+
+        // 4. Outer Ring ng 5 Skills (1 - 5)
+        float spR = unit * 0.048f;
+        int[] spellKeys = {KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_F, KeyEvent.KEYCODE_G};
+        String[] spellLabels = {"1", "2", "3", "4", "5"};
+        float ringRadius = atkR + smallActionR * 1.95f + spR * 1.1f;
+        for (int i = 0; i < 5; i++) {
+            double angle = Math.toRadians(178 - (i * 21));
+            float sx = atkX + (float) (Math.cos(angle) * ringRadius);
+            float sy = atkY - (float) (Math.sin(angle) * ringRadius);
+            buttons.add(new HudButton("sp" + (i + 1), spellLabels[i], sx, sy, spR, getClassColor(), spellKeys[i], 0, false, true));
+        }
+
+        // 5. Single Skill Set Cycle Button (SET: I -> II -> III)
+        float setBtnR = unit * 0.048f;
+        float setBtnX = atkX - ringRadius * 0.55f;
+        float setBtnY = atkY - ringRadius - setBtnR * 0.8f;
+        setCycleBtn = new HudButton("skillset", getSetLabel(), setBtnX, setBtnY, setBtnR, Color.argb(160, 170, 130, 50), 0, 0, false, false);
+        buttons.add(setCycleBtn);
+
+        // 6. Gitnang-Kanan (3 Potions): HP/FOOD, MP, ANTIDOTE
+        float potR = unit * 0.048f;
+        float potX = w - potR - unit * 0.035f;
+        float hpY = h * 0.30f;
+        float mpY = hpY + potR * 2.25f;
+        float antiY = mpY + potR * 2.25f;
+        buttons.add(new HudButton("hp", "HP/FOOD", potX, hpY, potR, Color.argb(165, 200, 45, 45), KeyEvent.KEYCODE_H, 0, false, false));
+        buttons.add(new HudButton("mp", "MP", potX, mpY, potR, Color.argb(165, 45, 95, 210), KeyEvent.KEYCODE_Q, 0, false, false));
+        buttons.add(new HudButton("anti", "ANTIDOTE", potX, antiY, potR, Color.argb(165, 45, 165, 75), KeyEvent.KEYCODE_C, 0, false, false));
+
+        loadSavedPositions();
+    }
+
+    private int getClassColor() {
+        if (currentClassTheme == 0) return Color.argb(165, 185, 55, 55);  // Warrior Crimson
+        if (currentClassTheme == 1) return Color.argb(165, 45, 150, 85);  // Conjurer Emerald
+        return Color.argb(165, 55, 105, 200);                              // Wizard Arcane Blue
+    }
+
+    private String getClassLabel() {
+        if (currentClassTheme == 0) return "WAR";
+        if (currentClassTheme == 1) return "CON";
+        return "WIZ";
+    }
+
+    private void cycleClassTheme() {
+        currentClassTheme = (currentClassTheme + 1) % 3;
+        int newColor = getClassColor();
+        if (classThemeBtn != null) {
+            classThemeBtn.label = getClassLabel();
+        }
+        for (HudButton b : buttons) {
+            if (b.isClassThemed) {
+                b.color = newColor;
+            }
+        }
+    }
+
+    private String getSetLabel() {
+        if (currentSkillSet == 1) return "SET: I";
+        if (currentSkillSet == 2) return "SET: II";
+        return "SET: III";
+    }
+
+    private void cycleSkillSet() {
+        currentSkillSet = (currentSkillSet % 3) + 1;
+        if (setCycleBtn != null) {
+            setCycleBtn.label = getSetLabel();
+        }
+        int fKey = (currentSkillSet == 1) ? KeyEvent.KEYCODE_F1 :
+                   (currentSkillSet == 2) ? KeyEvent.KEYCODE_F2 : KeyEvent.KEYCODE_F3;
+        SDLActivity.onNativeKeyDown(fKey);
+        SDLActivity.onNativeKeyUp(fKey);
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        // 1. Runic Double-Ring Analog Stick
-        canvas.drawCircle(stickCenterX, stickCenterY, stickRadius, stickOuterPaint);
-        canvas.drawCircle(stickCenterX, stickCenterY, stickRadius, stickCyanRim);
-        canvas.drawCircle(stickCenterX, stickCenterY, stickRadius * 0.86f, stickInnerRim);
-        canvas.drawCircle(knobX, knobY, stickRadius * 0.44f, stickKnobPaint);
-        canvas.drawCircle(knobX, knobY, stickRadius * 0.44f, stickCyanRim);
 
-        // 2. Royal Violet Main Attack Button (Double Ring)
-        canvas.drawCircle(atkX, atkY, atkRadius, atkFill);
-        canvas.drawCircle(atkX, atkY, atkRadius, atkOuterRim);
-        canvas.drawCircle(atkX, atkY, atkRadius * 0.86f, atkInnerRim);
-        canvas.drawText("ATTACK", atkX, atkY + 10, textPaint);
+        if (stickActive || editMode) {
+            circlePaint.setColor(Color.argb(75, 255, 255, 255));
+            strokePaint.setColor(editMode ? Color.YELLOW : Color.argb(170, 255, 255, 255));
+            canvas.drawCircle(stickBaseX, stickBaseY, stickBaseR, circlePaint);
+            canvas.drawCircle(stickBaseX, stickBaseY, stickBaseR, strokePaint);
 
-        // 3. Jump + 3 Arcane Skills Arc
-        drawRunicButton(canvas, jmpX, jmpY, skillRadius, jmpFill, jmpRim, "JMP", "SPC");
-        drawRunicButton(canvas, s1x, s1y, skillRadius, skillFill, skillRim, "SK1", "A");
-        drawRunicButton(canvas, s2x, s2y, skillRadius, skillFill, skillRim, "SK2", "S");
-        drawRunicButton(canvas, s3x, s3y, skillRadius, skillFill, skillRim, "SK3", "D");
-
-        // 4. Heal & Inventory
-        drawRunicButton(canvas, hpX, hpY, utilRadius, hpFill, skillRim, "HP", "H");
-        drawRunicButton(canvas, invX, invY, utilRadius, invFill, skillRim, "INV", "I");
-    }
-
-    private void drawRunicButton(Canvas canvas, float cx, float cy, float r, Paint fill, Paint rim, String label, String keyHint) {
-        canvas.drawCircle(cx, cy, r, fill);
-        canvas.drawCircle(cx, cy, r, rim);
-        canvas.drawCircle(cx, cy, r * 0.84f, stickInnerRim);
-        canvas.drawText(label, cx, cy + 5, textPaint);
-        canvas.drawText(keyHint, cx, cy + 26, subTextPaint);
-    }
-
-    @Override
-    public boolean onTouchEvent(MotionEvent event) {
-        int action = event.getActionMasked();
-        int index = event.getActionIndex();
-        int pointerId = event.getPointerId(index);
-        float x = event.getX(index);
-        float y = event.getY(index);
-
-        switch (action) {
-            case MotionEvent.ACTION_DOWN:
-            case MotionEvent.ACTION_POINTER_DOWN:
-                if (dist(x, y, stickCenterX, stickCenterY) <= stickRadius * 1.5f && stickPointerId == -1) {
-                    stickPointerId = pointerId;
-                    updateStick(x, y, true);
-                    return true;
-                }
-                if (handleButton(x, y, true)) return true;
-                break;
-
-            case MotionEvent.ACTION_MOVE:
-                for (int i = 0; i < event.getPointerCount(); i++) {
-                    if (event.getPointerId(i) == stickPointerId) {
-                        updateStick(event.getX(i), event.getY(i), true);
-                        return true;
-                    }
-                }
-                break;
-
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_POINTER_UP:
-                if (pointerId == stickPointerId) {
-                    stickPointerId = -1;
-                    knobX = stickCenterX;
-                    knobY = stickCenterY;
-                    SDLActivity.onNativeMouse(2, MotionEvent.ACTION_UP, screenW / 2f, screenH / 2f, false);
-                    invalidate();
-                    return true;
-                }
-                if (handleButton(x, y, false)) return true;
-                break;
+            circlePaint.setColor(Color.argb(160, 220, 240, 255));
+            canvas.drawCircle(stickKnobX, stickKnobY, stickBaseR * 0.42f, circlePaint);
+            textPaint.setTextSize(stickBaseR * 0.24f);
+            canvas.drawText("AIM", stickBaseX, stickBaseY + stickBaseR + 20f, textPaint);
         }
-        return super.onTouchEvent(event);
-    }
 
-    private void updateStick(float x, float y, boolean walking) {
-        float dx = x - stickCenterX;
-        float dy = y - stickCenterY;
-        float distance = (float) Math.hypot(dx, dy);
-        if (distance > stickRadius) {
-            dx = (dx / distance) * stickRadius;
-            dy = (dy / distance) * stickRadius;
-        }
-        knobX = stickCenterX + dx;
-        knobY = stickCenterY + dy;
-
-        float aimX = (screenW / 2f) + (dx / stickRadius) * (screenW * 0.25f);
-        float aimY = (screenH / 2f) + (dy / stickRadius) * (screenH * 0.25f);
-        SDLActivity.onNativeMouse(0, MotionEvent.ACTION_MOVE, aimX, aimY, false);
-        if (walking && distance > 20) {
-            SDLActivity.onNativeMouse(2, MotionEvent.ACTION_DOWN, aimX, aimY, false);
-        }
-        invalidate();
-    }
-
-    private boolean handleButton(float x, float y, boolean pressed) {
-        if (dist(x, y, atkX, atkY) <= atkRadius * 1.15f) {
-            int act = pressed ? MotionEvent.ACTION_DOWN : MotionEvent.ACTION_UP;
-            SDLActivity.onNativeMouse(1, act, screenW / 2f, screenH / 2f, false);
-            return true;
-        }
-        if (dist(x, y, jmpX, jmpY) <= skillRadius * 1.2f) { sendKey(KeyEvent.KEYCODE_SPACE, pressed); return true; }
-        if (dist(x, y, s1x, s1y)   <= skillRadius * 1.2f) { sendKey(KeyEvent.KEYCODE_A, pressed); return true; }
-        if (dist(x, y, s2x, s2y)   <= skillRadius * 1.2f) { sendKey(KeyEvent.KEYCODE_S, pressed); return true; }
-        if (dist(x, y, s3x, s3y)   <= skillRadius * 1.2f) { sendKey(KeyEvent.KEYCODE_D, pressed); return true; }
-        if (dist(x, y, hpX, hpY)   <= utilRadius * 1.25f) { sendKey(KeyEvent.KEYCODE_H, pressed); return true; }

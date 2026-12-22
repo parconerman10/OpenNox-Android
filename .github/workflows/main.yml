@@ -49,7 +49,7 @@ jobs:
           cp openal-build/libopenal.so app/src/main/jniLibs/armeabi-v7a/
           cp -r openal-src/include/AL native-deps/include/
 
-          # 3. Create GL/glx.h stub & pkg-config files
+          # 3. Create GL/glx.h & glob.h stubs + pkg-config files
           cat << 'EOF' > native-deps/include/GL/glx.h
           #ifndef _DUMMY_GLX_H
           #define _DUMMY_GLX_H
@@ -58,6 +58,29 @@ jobs:
           static inline void* glXGetProcAddress(const GLubyte* name) {
               return (void*)eglGetProcAddress((const char*)name);
           }
+          #endif
+          EOF
+
+          cat << 'EOF' > native-deps/include/glob.h
+          #ifndef _DUMMY_GLOB_H
+          #define _DUMMY_GLOB_H
+          #include <stddef.h>
+          #define GLOB_ERR      (1 << 0)
+          #define GLOB_MARK     (1 << 1)
+          #define GLOB_NOSORT   (1 << 2)
+          #define GLOB_NOCHECK  (1 << 4)
+          #define GLOB_NOESCAPE (1 << 6)
+          #define GLOB_NOMATCH  3
+          typedef struct {
+              size_t gl_pathc;
+              char **gl_pathv;
+              size_t gl_offs;
+          } glob_t;
+          static inline int glob(const char *pattern, int flags, int (*errfunc)(const char *, int), glob_t *pglob) {
+              if (pglob) { pglob->gl_pathc = 0; pglob->gl_pathv = NULL; }
+              return GLOB_NOMATCH;
+          }
+          static inline void globfree(glob_t *pglob) {}
           #endif
           EOF
 
@@ -132,6 +155,7 @@ jobs:
           }
           EOF
 
+          CGO_CFLAGS="-I$GITHUB_WORKSPACE/native-deps/include -include glob.h" \
           CGO_CFLAGS_ALLOW=".*" \
           PKG_CONFIG_PATH="$GITHUB_WORKSPACE/native-deps/pkgconfig" \
           GOOS=android GOARCH=arm GOARM=7 CGO_ENABLED=1 \

@@ -1,94 +1,67 @@
 name: Build OpenNox Android APK
-
 on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
-
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - uses: actions/setup-go@v5
         with:
           go-version: '1.23'
-
-      - name: Install NDK, CMake & Ninja
+      - name: Build Native Libs
         run: |
           sudo apt-get update && sudo apt-get install -y ninja-build pkg-config
-          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          echo "ANDROID_SDK_DIR=$SDK_DIR" >> $GITHUB_ENV
-          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-          "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --install "ndk;26.1.10909125" "cmake;3.22.1" "platforms;android-34" "build-tools;34.0.0"
-
-      - name: Clone & Build OpenNox + SDL2 + OpenAL
-        run: |
-          NDK_DIR="$ANDROID_SDK_DIR/ndk/26.1.10909125"
-          CMAKE_BIN="$ANDROID_SDK_DIR/cmake/3.22.1/bin/cmake"
-          NINJA_BIN="$(which ninja)"
-          TOOLCHAIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          SYSROOT_INC="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include"
-          ROOT_DIR="$(pwd)"
-
-          mkdir -p native-deps/include/GL native-deps/pkgconfig app/src/main/jniLibs/armeabi-v7a
-          printf '#ifndef _GLOB_H\n#define _GLOB_H\n#ifndef __ASSEMBLER__\n#include <stddef.h>\n#define GLOB_ERR 1\n#define GLOB_MARK 2\n#define GLOB_NOSORT 4\n#define GLOB_DOOFFS 8\n#define GLOB_NOCHECK 16\n#define GLOB_APPEND 32\n#define GLOB_NOESCAPE 64\n#define GLOB_PERIOD 128\n#define GLOB_NOMATCH 3\ntypedef struct { size_t gl_pathc; char **gl_pathv; size_t gl_offs; } glob_t;\nstatic inline int glob(const char *p, int f, int (*e)(const char *, int), glob_t *g) { if (g) { g->gl_pathc = 0; g->gl_pathv = NULL; } return GLOB_NOMATCH; }\nstatic inline void globfree(glob_t *g) {}\n#endif\n#endif\n' > native-deps/include/glob.h
-          printf '#ifndef _GLX_ANDROID_STUB_H\n#define _GLX_ANDROID_STUB_H\n#include <EGL/egl.h>\n#include <GLES3/gl3.h>\ntypedef void (*__GLXextFuncPtr)(void);\nstatic inline __GLXextFuncPtr glXGetProcAddress(const unsigned char *p) { return (__GLXextFuncPtr)eglGetProcAddress((const char *)p); }\nstatic inline __GLXextFuncPtr glXGetProcAddressARB(const unsigned char *p) { return (__GLXextFuncPtr)eglGetProcAddress((const char *)p); }\n#endif\n' > native-deps/include/GL/glx.h
-
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "ndk;26.1.10909125" "cmake;3.22.1" "platforms;android-34" "build-tools;34.0.0"
+          NDK="$SDK/ndk/26.1.10909125"
+          CMAKE="$SDK/cmake/3.22.1/bin/cmake"
+          NINJA="$(which ninja)"
+          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          INC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include"
+          ROOT="$(pwd)"
+          mkdir -p native-deps/include/GL native-deps/pkgconfig app/src/main/jniLibs/armeabi-v7a app/src/main/java/org/libsdl/app
+          printf '#ifndef _GLOB_H\n#define _GLOB_H\n#ifndef __ASSEMBLER__\n#include <stddef.h>\n#define GLOB_NOMATCH 3\n#define GLOB_NOESCAPE 64\ntypedef struct { size_t gl_pathc; char **gl_pathv; size_t gl_offs; } glob_t;\nstatic inline int glob(const char *p, int f, int (*e)(const char *, int), glob_t *g) { if (g) { g->gl_pathc = 0; g->gl_pathv = NULL; } return 3; }\nstatic inline void globfree(glob_t *g) {}\n#endif\n#endif\n' > native-deps/include/glob.h
+          printf '#ifndef _GLX_H\n#define _GLX_H\n#include <EGL/egl.h>\n#include <GLES3/gl3.h>\ntypedef void (*__GLXextFuncPtr)(void);\nstatic inline __GLXextFuncPtr glXGetProcAddress(const unsigned char *p) { return (__GLXextFuncPtr)eglGetProcAddress((const char *)p); }\nstatic inline __GLXextFuncPtr glXGetProcAddressARB(const unsigned char *p) { return (__GLXextFuncPtr)eglGetProcAddress((const char *)p); }\n#endif\n' > native-deps/include/GL/glx.h
           GH="https://github.com"
-          [ ! -d "SDL2" ] && git clone --depth 1 --branch release-2.30.0 "${GH}/libsdl-org/SDL.git" SDL2
-          mkdir -p app/src/main/java/org/libsdl/app
+          git clone --depth 1 --branch release-2.30.0 "${GH}/libsdl-org/SDL.git" SDL2
           cp -r SDL2/android-project/app/src/main/java/org/libsdl/app/*.java app/src/main/java/org/libsdl/app/
-
-          "$CMAKE_BIN" -S SDL2 -B build-sdl2 -G Ninja -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24 -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF
-          "$CMAKE_BIN" --build build-sdl2 -j2
-          find build-sdl2 -name "libSDL2.so" -exec cp {} app/src/main/jniLibs/armeabi-v7a/ \;
-
-          printf "prefix=${ROOT_DIR}/SDL2\nlibdir=${ROOT_DIR}/app/src/main/jniLibs/armeabi-v7a\nincludedir=${ROOT_DIR}/SDL2/include\nName: sdl2\nDescription: SDL2\nVersion: 2.30.0\nLibs: -L\${libdir} -lSDL2\nCflags: -I\${includedir}\n" > native-deps/pkgconfig/sdl2.pc
-          printf "prefix=${SYSROOT_INC}\nlibdir=${SYSROOT_INC}\nincludedir=${SYSROOT_INC}\nName: gl\nDescription: GLES\nVersion: 2.0\nLibs: -lGLESv2 -lEGL\nCflags: -I${ROOT_DIR}/native-deps/include -I\${includedir}\n" > native-deps/pkgconfig/gl.pc
-
-          [ ! -d "openal-soft" ] && git clone --depth 1 --branch 1.23.1 "${GH}/kcat/openal-soft.git" openal-soft
-          "$CMAKE_BIN" -S openal-soft -B build-openal -G Ninja -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24 -DLIBTYPE=SHARED -DALSOFT_UTILS=OFF -DALSOFT_EXAMPLES=OFF -DALSOFT_TESTS=OFF
-          "$CMAKE_BIN" --build build-openal -j2
-          find build-openal -name "libopenal.so" -exec cp {} app/src/main/jniLibs/armeabi-v7a/ \;
-
-          printf "prefix=${ROOT_DIR}/openal-soft\nlibdir=${ROOT_DIR}/app/src/main/jniLibs/armeabi-v7a\nincludedir=${ROOT_DIR}/openal-soft/include\nName: OpenAL\nDescription: OpenAL\nVersion: 1.23.1\nLibs: -L\${libdir} -lopenal\nCflags: -I\${includedir} -I\${includedir}/AL\n" > native-deps/pkgconfig/openal.pc
-
-          [ ! -d "opennox" ] && git clone --depth 1 "${GH}/noxworld-dev/opennox.git" opennox
-          cd opennox/src
-          go mod vendor
-          find vendor -path "*/sdl/system_android.go" -exec sh -c 'printf "package sdl\n\nfunc AndroidRequestPermission(permission string) bool { return true }\n" > "$1"' _ {} \;
-
-          MOD_PATH=$(awk '/^module /{print $2; exit}' go.mod)
+          "$CMAKE" -S SDL2 -B b-sdl -G Ninja -DCMAKE_MAKE_PROGRAM="$NINJA" -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24 -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF
+          "$CMAKE" --build b-sdl -j2 && find b-sdl -name "libSDL2.so" -exec cp {} app/src/main/jniLibs/armeabi-v7a/ \;
+          git clone --depth 1 --branch 1.23.1 "${GH}/kcat/openal-soft.git" openal-soft
+          "$CMAKE" -S openal-soft -B b-al -G Ninja -DCMAKE_MAKE_PROGRAM="$NINJA" -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24 -DLIBTYPE=SHARED -DALSOFT_UTILS=OFF -DALSOFT_EXAMPLES=OFF -DALSOFT_TESTS=OFF
+          "$CMAKE" --build b-al -j2 && find b-al -name "libopenal.so" -exec cp {} app/src/main/jniLibs/armeabi-v7a/ \;
+          printf "prefix=${ROOT}/SDL2\nlibdir=${ROOT}/app/src/main/jniLibs/armeabi-v7a\nincludedir=${ROOT}/SDL2/include\nName: sdl2\nDescription: SDL2\nVersion: 2.30.0\nLibs: -L\${libdir} -lSDL2\nCflags: -I\${includedir}\n" > native-deps/pkgconfig/sdl2.pc
+          printf "prefix=${INC}\nlibdir=${INC}\nincludedir=${INC}\nName: gl\nDescription: GL\nVersion: 2.0\nLibs: -lGLESv2 -lEGL\nCflags: -I${ROOT}/native-deps/include -I\${includedir}\n" > native-deps/pkgconfig/gl.pc
+          printf "prefix=${ROOT}/openal-soft\nlibdir=${ROOT}/app/src/main/jniLibs/armeabi-v7a\nincludedir=${ROOT}/openal-soft/include\nName: OpenAL\nDescription: OpenAL\nVersion: 1.23.1\nLibs: -L\${libdir} -lopenal\nCflags: -I\${includedir} -I\${includedir}/AL\n" > native-deps/pkgconfig/openal.pc
+          git clone --depth 1 "${GH}/noxworld-dev/opennox.git" opennox && cd opennox/src && go mod vendor
+          find vendor -path "*/sdl/system_android.go" -exec sh -c 'printf "package sdl\nfunc AndroidRequestPermission(p string) bool { return true }\n" > "$1"' _ {} \;
+          MOD=$(awk '/^module /{print $2; exit}' go.mod)
           mkdir -p cmd/android_nox
-          printf 'package main\n/*\n#include <stdlib.h>\n*/\nimport "C"\nimport (\n\t"os"\n\t"unsafe"\n\topennox "%s"\n)\n//export SDL_main\nfunc SDL_main(argc C.int, argv **C.char) C.int {\n\targs := make([]string, int(argc))\n\tptrSlice := (*[1 << 16]*C.char)(unsafe.Pointer(argv))[:argc:argc]\n\tfor i, s := range ptrSlice {\n\t\targs[i] = C.GoString(s)\n\t}\n\tos.Args = args\n\tif err := opennox.RunArgs(args); err != nil {\n\t\treturn 1\n\t}\n\treturn 0\n}\nfunc main() {}\n' "$MOD_PATH" > cmd/android_nox/main.go
-
-          PKG_CONFIG_PATH="${ROOT_DIR}/native-deps/pkgconfig" CGO_CFLAGS_ALLOW=".*" CGO_LDFLAGS_ALLOW=".*" CGO_ENABLED=1 GOOS=android GOARCH=arm GOARM=7 CC="$TOOLCHAIN/armv7a-linux-androideabi24-clang" CXX="$TOOLCHAIN/armv7a-linux-androideabi24-clang++" CGO_CFLAGS="-I${ROOT_DIR}/native-deps/include -I${ROOT_DIR}/SDL2/include -I${ROOT_DIR}/openal-soft/include -I${ROOT_DIR}/openal-soft/include/AL -std=gnu11 -D_FORTIFY_SOURCE=0 -Wno-everything" CGO_LDFLAGS="-L${ROOT_DIR}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv2 -lEGL -lOpenSLES" go build -mod=vendor -buildmode=c-shared -o "${ROOT_DIR}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
-          cd "${ROOT_DIR}"
-
-      - name: Build Android APK
+          printf 'package main\n/*\n#include <stdlib.h>\n*/\nimport "C"\nimport ("os";"unsafe";opennox "%s")\n//export SDL_main\nfunc SDL_main(argc C.int, argv **C.char) C.int {\nargs := make([]string, int(argc)); ptr := (*[1<<16]*C.char)(unsafe.Pointer(argv))[:argc:argc]\nfor i, s := range ptr { args[i] = C.GoString(s) }; os.Args = args\nif err := opennox.RunArgs(args); err != nil { return 1 }; return 0\n}\nfunc main() {}\n' "$MOD" > cmd/android_nox/main.go
+          PKG_CONFIG_PATH="${ROOT}/native-deps/pkgconfig" CGO_CFLAGS_ALLOW=".*" CGO_LDFLAGS_ALLOW=".*" CGO_ENABLED=1 GOOS=android GOARCH=arm GOARM=7 CC="$TC/armv7a-linux-androideabi24-clang" CXX="$TC/armv7a-linux-androideabi24-clang++" CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -D_FORTIFY_SOURCE=0 -Wno-everything" CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv2 -lEGL -lOpenSLES" go build -mod=vendor -buildmode=c-shared -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
+      - name: Build & Upload APK
         run: |
-          mkdir -p app/src/main/res/values app/src/main/res/values-v28
-          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n<style name="NoxFullscreenTheme" parent="@android:style/Theme.NoTitleBar.Fullscreen" />\n</resources>\n' > app/src/main/res/values/styles.xml
-          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n<style name="NoxFullscreenTheme" parent="@android:style/Theme.NoTitleBar.Fullscreen">\n<item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>\n</style>\n</resources>\n' > app/src/main/res/values-v28/styles.xml
-
-          ACT="MainActivity"
-          find app/src/main/java -name "NoxLauncherActivity.java" | grep -q . && ACT="NoxLauncherActivity"
-          printf '<?xml version="1.0" encoding="utf-8"?>\n<manifest xmlns:android="http://android.com" xmlns:tools="http://android.com">\n<uses-feature android:glEsVersion="0x00020000" android:required="true" />\n<uses-feature android:name="android.hardware.touchscreen" android:required="false" />\n<uses-permission android:name="android.permission.INTERNET" />\n<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />\n<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />\n<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />\n<application android:allowBackup="true" android:label="OpenNox" android:requestLegacyExternalStorage="true" android:theme="@style/NoxFullscreenTheme" tools:replace="android:allowBackup,android:label,android:theme">\n<activity android:name=".%s" android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation" android:exported="true" android:launchMode="singleTask" android:screenOrientation="sensorLandscape">\n<intent-filter>\n<action android:name="android.intent.action.MAIN" />\n<category android:name="android.intent.category.LAUNCHER" />\n</intent-filter>\n</activity>\n</application>\n</manifest>\n' "$ACT" > app/src/main/AndroidManifest.xml
-
+          mkdir -p app/src/main/res/values app/src/main/res/values-v28 apk_out
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources><style name="NoxTheme" parent="@android:style/Theme.NoTitleBar.Fullscreen" /></resources>\n' > app/src/main/res/values/styles.xml
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources><style name="NoxTheme" parent="@android:style/Theme.NoTitleBar.Fullscreen"><item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item></style></resources>\n' > app/src/main/res/values-v28/styles.xml
+          ACT="MainActivity"; find app/src/main/java -name "NoxLauncherActivity.java" | grep -q . && ACT="NoxLauncherActivity"
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<manifest xmlns:android="http://android.com" xmlns:tools="http://android.com">\n<uses-feature android:glEsVersion="0x00020000" android:required="true" />\n<uses-permission android:name="android.permission.INTERNET" />\n<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />\n<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />\n<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />\n<application android:allowBackup="true" android:label="OpenNox" android:requestLegacyExternalStorage="true" android:theme="@style/NoxTheme" tools:replace="android:allowBackup,android:label,android:theme">\n<activity android:name=".%s" android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation" android:exported="true" android:launchMode="singleTask" android:screenOrientation="sensorLandscape">\n<intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>\n</activity></application></manifest>\n' "$ACT" > app/src/main/AndroidManifest.xml
           find app/src/main/java -maxdepth 5 -name "*.java" ! -path "*org/libsdl*" -exec sed -i 's/super.onCreate(/java.io.File nb = new java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "noxrpg"); new java.io.File(nb, "save").mkdirs(); try { android.system.Os.setenv("NOX_DATA_DIR", nb.getAbsolutePath(), true); android.system.Os.setenv("HOME", nb.getAbsolutePath(), true); } catch (Exception ignored) {} if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) { android.view.WindowManager.LayoutParams lp = getWindow().getAttributes(); lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES; getWindow().setAttributes(lp); } super.onCreate(/g' {} \;
-
-          printf 'pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }\nrootProject.name = "OpenNox-Android"\ninclude ":app"\n' > settings.gradle
+          printf 'pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }\nrootProject.name = "OpenNox"\ninclude ":app"\n' > settings.gradle
           printf 'plugins { id "com.android.application" version "8.2.2" apply false }\n' > build.gradle
+          printf 'plugins { id "com.android.application" }\nandroid { namespace "com.parconerman10.opennox"; compileSdk 34; defaultConfig { applicationId "com.parconerman10.opennox"; minSdk 24; targetSdk 34; versionCode 1; versionName "1.0"; ndk { abiFilters "armeabi-v7a" } }; compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }; sourceSets { main { jniLibs.srcDirs = ["src/main/jniLibs"] } } }\ndependencies {}\n' > app/build.gradle
+          gradle wrapper --gradle-version 8.5 && chmod +x ./gradlew && ./gradlew assembleDebug
+          find app/build/outputs/apk -name "*.apk" -exec cp {} apk_out/ \;
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenNox-Android-Debug-APK
+          path: apk_out/*.apk
+          if-no-files-found: error

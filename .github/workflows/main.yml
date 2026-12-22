@@ -48,11 +48,8 @@ jobs:
           cat << 'EOF' > native-deps/include/glob.h
           #ifndef _GLOB_H
           #define _GLOB_H
-
           #ifndef __ASSEMBLER__
-
           #include <stddef.h>
-
           #define GLOB_ERR      (1 << 0)
           #define GLOB_MARK     (1 << 1)
           #define GLOB_NOSORT   (1 << 2)
@@ -62,13 +59,11 @@ jobs:
           #define GLOB_NOESCAPE (1 << 6)
           #define GLOB_PERIOD   (1 << 7)
           #define GLOB_NOMATCH  3
-
           typedef struct {
               size_t gl_pathc;
               char **gl_pathv;
               size_t gl_offs;
           } glob_t;
-
           static inline int glob(const char *pattern, int flags, int (*errfunc)(const char *, int), glob_t *pglob) {
               if (pglob) {
                   pglob->gl_pathc = 0;
@@ -76,11 +71,8 @@ jobs:
               }
               return GLOB_NOMATCH;
           }
-
           static inline void globfree(glob_t *pglob) {}
-
           #endif
-
           #endif
           EOF
 
@@ -101,10 +93,12 @@ jobs:
 
           GH_BASE="https://github.com"
 
-          # 1. Clone & Build SDL2 (libSDL2.so)
           if [ ! -d "SDL2" ]; then
             git clone --depth 1 --branch release-2.30.0 "${GH_BASE}/libsdl-org/SDL.git" SDL2
           fi
+
+          mkdir -p app/src/main/java/org/libsdl/app
+          cp -r SDL2/android-project/app/src/main/java/org/libsdl/app/*.java app/src/main/java/org/libsdl/app/
 
           "$CMAKE_BIN" -S SDL2 -B build-sdl2 -G Ninja \
             -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" \
@@ -122,7 +116,6 @@ jobs:
           exec_prefix=\${prefix}
           libdir=${ROOT_DIR}/app/src/main/jniLibs/armeabi-v7a
           includedir=${ROOT_DIR}/SDL2/include
-
           Name: sdl2
           Description: Simple DirectMedia Layer
           Version: 2.30.0
@@ -135,7 +128,6 @@ jobs:
           exec_prefix=\${prefix}
           libdir=${SYSROOT_INC}
           includedir=${SYSROOT_INC}
-
           Name: gl
           Description: Android OpenGL ES
           Version: 2.0
@@ -143,7 +135,6 @@ jobs:
           Cflags: -I${ROOT_DIR}/native-deps/include -I\${includedir}
           EOF
 
-          # 2. Clone & Build OpenAL-Soft (libopenal.so)
           if [ ! -d "openal-soft" ]; then
             git clone --depth 1 --branch 1.23.1 "${GH_BASE}/kcat/openal-soft.git" openal-soft
           fi
@@ -165,7 +156,6 @@ jobs:
           exec_prefix=\${prefix}
           libdir=${ROOT_DIR}/app/src/main/jniLibs/armeabi-v7a
           includedir=${ROOT_DIR}/openal-soft/include
-
           Name: OpenAL
           Description: OpenAL is a cross-platform 3D audio API
           Version: 1.23.1
@@ -173,7 +163,6 @@ jobs:
           Cflags: -I\${includedir} -I\${includedir}/AL
           EOF
 
-          # 3. Clone OpenNox, vendor dependencies, at i-patch ang system_android.go
           if [ ! -d "opennox" ]; then
             git clone --depth 1 "${GH_BASE}/noxworld-dev/opennox.git" opennox
           fi
@@ -221,7 +210,6 @@ jobs:
           func main() {}
           EOF
 
-          # 4. Build OpenNox Go + C engine bilang libopennox.so gamit ang -mod=vendor
           PKG_CONFIG_PATH="${ROOT_DIR}/native-deps/pkgconfig" \
           CGO_CFLAGS_ALLOW=".*" \
           CGO_LDFLAGS_ALLOW=".*" \
@@ -236,16 +224,33 @@ jobs:
           go build -mod=vendor -buildmode=c-shared -o "${ROOT_DIR}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
           cd "${ROOT_DIR}"
 
-      - name: Initialize Gradle Wrapper & Build APK
+      - name: Generate Android App Files & Build APK
         run: |
-          if [ ! -f "./gradlew" ]; then
-            gradle wrapper --gradle-version 8.5
-          fi
-          chmod +x ./gradlew
-          ./gradlew assembleDebug --stacktrace
+          mkdir -p app/src/main/java/com/parconerman10/opennox
 
-      - name: Upload OpenNox Debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: OpenNox-Android-Debug-APK
-          path: app/build/outputs/apk/debug/*.apk
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://android.com"
+              xmlns:tools="http://android.com"
+              package="com.parconerman10.opennox">
+
+              <uses-feature android:glEsVersion="0x00020000" android:required="true" />
+              <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+              <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+                  tools:ignore="ScopedStorage" />
+
+              <application
+                  android:allowBackup="true"
+                  android:label="OpenNox"
+                  android:requestLegacyExternalStorage="true"
+                  android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+                  tools:replace="android:allowBackup,android:label,android:theme">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+                      android:exported="true"

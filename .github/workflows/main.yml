@@ -173,25 +173,19 @@ jobs:
           Cflags: -I\${includedir} -I\${includedir}/AL
           EOF
 
-          # 3. Clone OpenNox & I-patch ang go-sdl2 Android bug
+          # 3. Clone OpenNox, vendor dependencies, at i-patch ang system_android.go
           if [ ! -d "opennox" ]; then
             git clone --depth 1 "${GH_BASE}/noxworld-dev/opennox.git" opennox
           fi
 
           cd opennox/src
-          go mod download
-          export GOMODCACHE=$(go env GOMODCACHE)
-          chmod -R +w "$GOMODCACHE"
+          go mod vendor
           python3 -c '
-          import glob, os
-          for p in glob.glob(os.environ["GOMODCACHE"] + "/**/sdl/system_android.go", recursive=True):
-              lines = open(p).readlines()
-              out = []
-              for line in lines:
-                  if "SDL_AndroidRequestPermission(" in line and "SDL_TRUE" not in line and "func " not in line:
-                      line = line.rstrip("\n") + " == C.SDL_TRUE\n"
-                  out.append(line)
-              open(p, "w").writelines(out)
+          import glob, re
+          for p in glob.glob("vendor/**/sdl/system_android.go", recursive=True):
+              s = open(p).read()
+              s = re.sub(r"func AndroidRequestPermission\(permission string\) bool \{[^}]*\}", "func AndroidRequestPermission(permission string) bool { return true }", s)
+              open(p, "w").write(s)
           '
 
           MOD_PATH=$(awk '/^module /{print $2; exit}' go.mod)
@@ -227,7 +221,7 @@ jobs:
           func main() {}
           EOF
 
-          # 4. Build OpenNox Go + C engine bilang libopennox.so
+          # 4. Build OpenNox Go + C engine bilang libopennox.so gamit ang -mod=vendor
           PKG_CONFIG_PATH="${ROOT_DIR}/native-deps/pkgconfig" \
           CGO_CFLAGS_ALLOW=".*" \
           CGO_LDFLAGS_ALLOW=".*" \
@@ -239,7 +233,7 @@ jobs:
           CXX="$TOOLCHAIN/armv7a-linux-androideabi24-clang++" \
           CGO_CFLAGS="-I${ROOT_DIR}/native-deps/include -I${ROOT_DIR}/SDL2/include -I${ROOT_DIR}/openal-soft/include -I${ROOT_DIR}/openal-soft/include/AL -std=gnu11 -D_FORTIFY_SOURCE=0 -Wno-everything" \
           CGO_LDFLAGS="-L${ROOT_DIR}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv2 -lEGL -lOpenSLES" \
-          go build -buildmode=c-shared -o "${ROOT_DIR}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
+          go build -mod=vendor -buildmode=c-shared -o "${ROOT_DIR}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
           cd "${ROOT_DIR}"
 
       - name: Initialize Gradle Wrapper & Build APK

@@ -92,11 +92,9 @@ jobs:
             git clone --depth 1 "${GH_BASE}/noxworld-dev/opennox.git" opennox
           fi
 
-          # I-patch ang root CMakeLists.txt para i-compile lang ang non-legacy C glue kung wala pang Go archive,
-          # o i-build ang buong OpenNox Go + C binary via CGO para sa Android armeabi-v7a
           mkdir -p app/src/main/jniLibs/armeabi-v7a
 
-          # Build SDL2 shared library
+          # 1. Build SDL2 shared library (libSDL2.so)
           "$CMAKE_BIN" -S SDL2 -B build-sdl2 -G Ninja \
             -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" \
             -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
@@ -108,7 +106,40 @@ jobs:
           "$CMAKE_BIN" --build build-sdl2 -j2
           find build-sdl2 -name "libSDL2.so" -exec cp {} app/src/main/jniLibs/armeabi-v7a/ \;
 
-          # Build OpenNox Go + C engine bilang Android shared library (libopennox.so)
+          # 2. Gumawa ng Android SDL_main entry point sa opennox/src/cmd/android_nox
+          mkdir -p opennox/src/cmd/android_nox
+          cat << 'EOF' > opennox/src/cmd/android_nox/main.go
+          package main
+
+          /*
+          #include <stdlib.h>
+          */
+          import "C"
+          import (
+              "os"
+              "unsafe"
+
+              "https://github.com"
+          )
+
+          //export SDL_main
+          func SDL_main(argc C.int, argv **C.char) C.int {
+              args := make([]string, int(argc))
+              ptrSlice := (*[1 << 16]*C.char)(unsafe.Pointer(argv))[:argc:argc]
+              for i, s := range ptrSlice {
+                  args[i] = C.GoString(s)
+              }
+              os.Args = args
+              if err := opennox.RunArgs(args); err != nil {
+                  return 1
+              }
+              return 0
+          }
+
+          func main() {}
+          EOF
+
+          # 3. Build OpenNox Go + C engine bilang libopennox.so
           cd opennox/src
           CGO_ENABLED=1 \
           GOOS=android \
@@ -118,7 +149,7 @@ jobs:
           CXX="$TOOLCHAIN/armv7a-linux-androideabi24-clang++" \
           CGO_CFLAGS="-I$(pwd)/../../native-deps/include -I$(pwd)/../../SDL2/include -std=gnu11 -D_FORTIFY_SOURCE=0 -Wno-everything" \
           CGO_LDFLAGS="-L$(pwd)/../../app/src/main/jniLibs/armeabi-v7a -lSDL2 -llog -landroid -lGLESv2 -lOpenSLES" \
-          go build -v -buildmode=c-shared -o ../../app/src/main/jniLibs/armeabi-v7a/libopennox.so .
+          go build -v -buildmode=c-shared -o ../../app/src/main/jniLibs/armeabi-v7a/libopennox.so ./cmd/android_nox
           cd ../..
 
       - name: Initialize Gradle Wrapper & Build APK

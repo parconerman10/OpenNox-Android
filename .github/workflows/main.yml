@@ -101,7 +101,21 @@ jobs:
           "$CMAKE_BIN" --build build-sdl2 -j2
           find build-sdl2 -name "libSDL2.so" -exec cp {} app/src/main/jniLibs/armeabi-v7a/ \;
 
-          # 2. Clone & Build OpenAL-Soft (libopenal.so) para sa audio ng OpenNox
+          # Gumawa ng sdl2.pc para makita ng CGO pkg-config
+          cat << EOF > native-deps/pkgconfig/sdl2.pc
+          prefix=${ROOT_DIR}/SDL2
+          exec_prefix=\${prefix}
+          libdir=${ROOT_DIR}/app/src/main/jniLibs/armeabi-v7a
+          includedir=${ROOT_DIR}/SDL2/include
+
+          Name: sdl2
+          Description: Simple DirectMedia Layer
+          Version: 2.30.0
+          Libs: -L\${libdir} -lSDL2
+          Cflags: -I\${includedir}
+          EOF
+
+          # 2. Clone & Build OpenAL-Soft (libopenal.so)
           if [ ! -d "openal-soft" ]; then
             git clone --depth 1 --branch 1.23.1 "${GH_BASE}/kcat/openal-soft.git" openal-soft
           fi
@@ -118,7 +132,6 @@ jobs:
           "$CMAKE_BIN" --build build-openal -j2
           find build-openal -name "libopenal.so" -exec cp {} app/src/main/jniLibs/armeabi-v7a/ \;
 
-          # Gumawa ng openal.pc para makita ng CGO pkg-config
           cat << EOF > native-deps/pkgconfig/openal.pc
           prefix=${ROOT_DIR}/openal-soft
           exec_prefix=\${prefix}
@@ -173,6 +186,8 @@ jobs:
 
           # 4. Build OpenNox Go + C engine bilang libopennox.so
           PKG_CONFIG_PATH="${ROOT_DIR}/native-deps/pkgconfig" \
+          CGO_CFLAGS_ALLOW=".*" \
+          CGO_LDFLAGS_ALLOW=".*" \
           CGO_ENABLED=1 \
           GOOS=android \
           GOARCH=arm \

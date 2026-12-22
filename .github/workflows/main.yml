@@ -224,55 +224,37 @@ jobs:
           go build -mod=vendor -buildmode=c-shared -o "${ROOT_DIR}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
           cd "${ROOT_DIR}"
 
-      - name: Generate Gradle Config & Build APK
+      - name: Patch Notch Fullscreen, Save Folder & Build APK
         run: |
+          mkdir -p app/src/main/res/values-v28
+          cat << 'EOF' > app/src/main/res/values-v28/styles.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="NoxFullscreenTheme" parent="@android:style/Theme.NoTitleBar.Fullscreen">
+                  <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+              </style>
+          </resources>
+          EOF
+
+          mkdir -p app/src/main/res/values
+          cat << 'EOF' > app/src/main/res/values/styles.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="NoxFullscreenTheme" parent="@android:style/Theme.NoTitleBar.Fullscreen" />
+          </resources>
+          EOF
+
           python3 -c '
-          open("settings.gradle", "w").write("""pluginManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
-          }
-          dependencyResolutionManagement {
-              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-              repositories {
-                  google()
-                  mavenCentral()
-              }
-          }
-          rootProject.name = "OpenNox-Android"
-          include ":app"
-          """)
+          import glob, os
 
-          open("build.gradle", "w").write("""plugins {
-              id "com.android.application" version "8.2.2" apply false
-          }
-          """)
+          if os.path.exists("app/src/main/AndroidManifest.xml"):
+              m = open("app/src/main/AndroidManifest.xml").read()
+              m = m.replace("@android:style/Theme.NoTitleBar.Fullscreen", "@style/NoxFullscreenTheme")
+              open("app/src/main/AndroidManifest.xml", "w").write(m)
 
-          open("app/build.gradle", "w").write("""plugins {
-              id "com.android.application"
-          }
-          android {
-              namespace "com.parconerman10.opennox"
-              compileSdk 34
-              defaultConfig {
-                  applicationId "com.parconerman10.opennox"
-                  minSdk 24
-                  targetSdk 34
-                  versionCode 1
-                  versionName "1.0"
-                  ndk { abiFilters "armeabi-v7a" }
-              }
-              compileOptions {
-                  sourceCompatibility JavaVersion.VERSION_17
-                  targetCompatibility JavaVersion.VERSION_17
-              }
-              sourceSets {
-                  main { jniLibs.srcDirs = ["src/main/jniLibs"] }
-              }
-          }
-          dependencies {}
-          """)
-          '
-          gradle wrapper --gradle-version 8.5
+          for p in glob.glob("app/src/main/java/**/*.java", recursive=True):
+              if "org/libsdl" in p:
+                  continue
+              s = open(p).read()
+              if "SDLActivity" in s and "LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES" not in s:
+                  patch = """java.io.File noxBase = new java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "noxrpg");

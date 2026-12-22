@@ -93,7 +93,7 @@ jobs:
           Cflags: -I\${includedir}
           EOF
 
-          # 4. Clone OpenNox, regex-patch system_android.go, and build
+          # 4. Clone OpenNox, replace AndroidRequestPermission body cleanly, and build
           git clone --depth 1 "https://${GH_HOST}/opennox/opennox.git" opennox-src
           MOD_DIR=$(dirname $(find opennox-src -name "go.mod" | head -n 1))
           cd "$MOD_DIR"
@@ -101,11 +101,15 @@ jobs:
           SYS_ANDROID=$(find $(go env GOPATH)/pkg/mod -name "system_android.go" | head -n 1)
           chmod -R u+w "$(dirname "$SYS_ANDROID")"
           python3 -c '
-          import re
           p = "'"$SYS_ANDROID"'"
-          s = open(p).read()
-          s = re.sub(r"return\s+bool\s*\(\s*C\.SDL_AndroidRequestPermission\s*\(\s*cPermission\s*\)\s*\)", "return C.SDL_AndroidRequestPermission(cPermission) != 0", s)
-          open(p, "w").write(s)
+          lines = open(p).readlines()
+          out = []
+          for l in lines:
+              if "SDL_AndroidRequestPermission" in l and "return" in l:
+                  out.append("\treturn C.SDL_AndroidRequestPermission((*C.char)(permission)) != 0\n")
+              else:
+                  out.append(l)
+          open(p, "w").writelines(out)
           '
 
           MAIN_PKG=$(dirname $(grep -rl "package main" . | grep "\.go$" | grep -v "server" | grep -v "hd" | head -n 1))

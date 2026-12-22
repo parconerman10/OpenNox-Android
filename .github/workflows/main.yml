@@ -93,7 +93,7 @@ jobs:
           Cflags: -I\${includedir}
           EOF
 
-          # 4. Clone OpenNox, patch AndroidRequestPermission, and build
+          # 4. Clone OpenNox, patch AndroidRequestPermission, add SDL_main bridge, and build ./cmd/opennox
           git clone --depth 1 "https://${GH_HOST}/opennox/opennox.git" opennox-src
           MOD_DIR=$(dirname $(find opennox-src -name "go.mod" | head -n 1))
           cd "$MOD_DIR"
@@ -112,12 +112,32 @@ jobs:
           open(p, "w").writelines(out)
           '
 
-          MAIN_PKG=$(dirname $(grep -rl "package main" . | grep "\.go$" | grep -v "server" | grep -v "hd" | head -n 1))
+          # Add SDL_main entry point so Android SDLActivity launches OpenNox main()
+          cat << 'EOF' > cmd/opennox/sdl_android_bridge.go
+          //go:build android
+
+          package main
+
+          /*
+          #include <SDL.h>
+          */
+          import "C"
+          import "os"
+
+          //export SDL_main
+          func SDL_main(argc C.int, argv **C.char) C.int {
+              os.Chdir("/sdcard/Nox")
+              os.Args = []string{"opennox"}
+              main()
+              return 0
+          }
+          EOF
+
           PKG_CONFIG_PATH="$GITHUB_WORKSPACE/native-deps/pkgconfig" \
           GOOS=android GOARCH=arm64 CGO_ENABLED=1 \
           CC="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" \
           CXX="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang++" \
-          go build -buildmode=c-shared -o "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libopennox.so" "$MAIN_PKG"
+          go build -buildmode=c-shared -o "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libopennox.so" ./cmd/opennox
 
       - name: Initialize Gradle Wrapper & Build APK
         run: |

@@ -69,6 +69,8 @@ jobs:
           if ! find app/src/main/java -name "NoxLauncherActivity.java" | grep -q .; then
             PKG="com.parconerman10.opennox"
             ACT="MainActivity"
+          else
+            find app/src/main/java -name "NoxLauncherActivity.java" -exec sed -i 's/public class MainActivity/public class NoxLauncherActivity/g' {} \;
           fi
 
           D1="schemas"; D2="android"; D3="com"
@@ -88,9 +90,3 @@ jobs:
           printf 'plugins { id "com.android.application" version "8.2.2" apply false }\n' > build.gradle
           printf 'plugins { id "com.android.application" }\nandroid { namespace "%s"; compileSdk 34; defaultConfig { applicationId "%s"; minSdk 24; targetSdk 34; versionCode 1; versionName "1.0"; ndk { abiFilters "armeabi-v7a" } }; compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }; sourceSets { main { jniLibs.srcDirs = ["src/main/jniLibs"] } } }\ndependencies {}\n' "$PKG" "$PKG" > app/build.gradle
           gradle wrapper --gradle-version 8.5 && chmod +x ./gradlew && ./gradlew assembleDebug
-          find app/build/outputs/apk -name "*.apk" -exec cp {} apk_out/ \;
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: OpenNox-Android-Debug-APK
-          path: apk_out/*.apk

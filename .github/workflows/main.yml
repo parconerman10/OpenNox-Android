@@ -180,7 +180,7 @@ jobs:
 
           cd opennox/src
           go mod download
-          GOMODCACHE=$(go env GOMODCACHE)
+          export GOMODCACHE=$(go env GOMODCACHE)
           chmod -R +w "$GOMODCACHE"
           python3 -c '
           import glob, os
@@ -189,7 +189,7 @@ jobs:
               s = s.replace("return bool(C.SDL_AndroidRequestPermission(_permission))", "return C.SDL_AndroidRequestPermission(_permission) == C.SDL_TRUE")
               s = s.replace("return C.SDL_AndroidRequestPermission(_permission)", "return C.SDL_AndroidRequestPermission(_permission) == C.SDL_TRUE")
               open(p, "w").write(s)
-          ' GOMODCACHE="$GOMODCACHE"
+          '
 
           MOD_PATH=$(awk '/^module /{print $2; exit}' go.mod)
           mkdir -p cmd/android_nox

@@ -64,7 +64,8 @@ jobs:
           printf '<?xml version="1.0" encoding="utf-8"?>\n<resources><style name="NoxTheme" parent="@android:style/Theme.NoTitleBar.Fullscreen" /></resources>\n' > app/src/main/res/values/styles.xml
           printf '<?xml version="1.0" encoding="utf-8"?>\n<resources><style name="NoxTheme" parent="@android:style/Theme.NoTitleBar.Fullscreen"><item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item></style></resources>\n' > app/src/main/res/values-v28/styles.xml
 
-          ACT="MainActivity"; find app/src/main/java -name "NoxLauncherActivity.java" | grep -q . && ACT="NoxLauncherActivity"
+          export ACT="MainActivity"
+          find app/src/main/java -name "NoxLauncherActivity.java" | grep -q . && export ACT="NoxLauncherActivity"
           python3 -c '
           import os
           u1 = "http://schemas." + "android." + "com/apk/res/android"
@@ -87,9 +88,9 @@ jobs:
               </application>
           </manifest>"""
           open("app/src/main/AndroidManifest.xml", "w").write(xml)
-          ' ACT="$ACT"
+          '
 
-          find app/src/main/java -maxdepth 5 -name "*.java" ! -path "*org/libsdl*" -exec sed -i 's/super.onCreate(/java.io.File nb = new java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "noxrpg"); new java.io.File(nb, "save").mkdirs(); try { android.system.Os.setenv("NOX_DATA_DIR", nb.getAbsolutePath(), true); android.system.Os.setenv("HOME", nb.getAbsolutePath(), true); } catch (Exception ignored) {} if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) { android.view.WindowManager.LayoutParams lp = getWindow().getAttributes(); lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES; getWindow().setAttributes(lp); } super.onCreate(/g' {} \;
+          find app/src/main/java -maxdepth 5 -name "*.java" ! -path "*org/libsdl*" -exec sed -i 's/super.onCreate(/java.io.File nb = new java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "noxrpg"); new java.io.File(nb, "Save").mkdirs(); try { android.system.Os.setenv("NOX_DATA_DIR", nb.getAbsolutePath(), true); android.system.Os.setenv("HOME", nb.getAbsolutePath(), true); } catch (Exception ignored) {} if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) { android.view.WindowManager.LayoutParams lp = getWindow().getAttributes(); lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES; getWindow().setAttributes(lp); } super.onCreate(/g' {} \;
           printf 'pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }\nrootProject.name = "OpenNox"\ninclude ":app"\n' > settings.gradle
           printf 'plugins { id "com.android.application" version "8.2.2" apply false }\n' > build.gradle
           printf 'plugins { id "com.android.application" }\nandroid { namespace "com.parconerman10.opennox"; compileSdk 34; defaultConfig { applicationId "com.parconerman10.opennox"; minSdk 24; targetSdk 34; versionCode 1; versionName "1.0"; ndk { abiFilters "armeabi-v7a" } }; compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }; sourceSets { main { jniLibs.srcDirs = ["src/main/jniLibs"] } } }\ndependencies {}\n' > app/build.gradle

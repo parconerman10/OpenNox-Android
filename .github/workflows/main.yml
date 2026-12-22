@@ -132,6 +132,7 @@ jobs:
           }
           EOF
 
+          CGO_CFLAGS_ALLOW=".*" \
           PKG_CONFIG_PATH="$GITHUB_WORKSPACE/native-deps/pkgconfig" \
           GOOS=android GOARCH=arm GOARM=7 CGO_ENABLED=1 \
           CC="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi24-clang" \

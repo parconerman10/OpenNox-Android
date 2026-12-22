@@ -224,33 +224,53 @@ jobs:
           go build -mod=vendor -buildmode=c-shared -o "${ROOT_DIR}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
           cd "${ROOT_DIR}"
 
-      - name: Generate Android App Files & Build APK
+      - name: Build Android APK
         run: |
-          mkdir -p app/src/main/java/com/parconerman10/opennox
+          if [ ! -f "settings.gradle" ] && [ ! -f "settings.gradle.kts" ]; then
+            cat << 'EOF' > settings.gradle
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "OpenNox-Android"
+          include ':app'
+          EOF
+          fi
 
-          cat << 'EOF' > app/src/main/AndroidManifest.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://android.com"
-              xmlns:tools="http://android.com"
-              package="com.parconerman10.opennox">
+          if [ ! -f "build.gradle" ] && [ ! -f "build.gradle.kts" ]; then
+            cat << 'EOF' > build.gradle
+          plugins {
+              id 'com.android.application' version '8.2.2' apply false
+          }
+          EOF
+          fi
 
-              <uses-feature android:glEsVersion="0x00020000" android:required="true" />
-              <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-
-              <uses-permission android:name="android.permission.INTERNET" />
-              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
-              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
-              <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
-                  tools:ignore="ScopedStorage" />
-
-              <application
-                  android:allowBackup="true"
-                  android:label="OpenNox"
-                  android:requestLegacyExternalStorage="true"
-                  android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
-                  tools:replace="android:allowBackup,android:label,android:theme">
-
-                  <activity
-                      android:name=".MainActivity"
-                      android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
-                      android:exported="true"
+          if [ ! -f "app/build.gradle" ] && [ ! -f "app/build.gradle.kts" ]; then
+            cat << 'EOF' > app/build.gradle
+          plugins {
+              id 'com.android.application'
+          }
+          android {
+              namespace 'com.parconerman10.opennox'
+              compileSdk 34
+              defaultConfig {
+                  applicationId "com.parconerman10.opennox"
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+                  ndk { abiFilters 'armeabi-v7a' }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17

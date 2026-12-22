@@ -24,7 +24,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.22'
+          go-version: '1.23'
 
       - name: Install NDK, CMake & Ninja
         run: |
@@ -106,9 +106,11 @@ jobs:
           "$CMAKE_BIN" --build build-sdl2 -j2
           find build-sdl2 -name "libSDL2.so" -exec cp {} app/src/main/jniLibs/armeabi-v7a/ \;
 
-          # 2. Gumawa ng Android SDL_main entry point sa opennox/src/cmd/android_nox
-          mkdir -p opennox/src/cmd/android_nox
-          cat << 'EOF' > opennox/src/cmd/android_nox/main.go
+          # 2. Kunin ang exact Go module name mula sa go.mod at gumawa ng Android SDL_main wrapper
+          cd opennox/src
+          MOD_PATH=$(awk '/^module /{print $2; exit}' go.mod)
+          mkdir -p cmd/android_nox
+          cat << EOF > cmd/android_nox/main.go
           package main
 
           /*
@@ -119,7 +121,7 @@ jobs:
               "os"
               "unsafe"
 
-              "https://github.com"
+              opennox "${MOD_PATH}"
           )
 
           //export SDL_main
@@ -140,7 +142,6 @@ jobs:
           EOF
 
           # 3. Build OpenNox Go + C engine bilang libopennox.so
-          cd opennox/src
           CGO_ENABLED=1 \
           GOOS=android \
           GOARCH=arm \

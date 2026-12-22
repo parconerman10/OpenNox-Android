@@ -84,7 +84,6 @@ jobs:
           #endif
           EOF
 
-          # Android EGL bridge para sa go-gl (kapalit ng desktop X11 GL/glx.h)
           cat << 'EOF' > native-deps/include/GL/glx.h
           #ifndef _GLX_ANDROID_STUB_H
           #define _GLX_ANDROID_STUB_H
@@ -174,7 +173,7 @@ jobs:
           Cflags: -I\${includedir} -I\${includedir}/AL
           EOF
 
-          # 3. Clone OpenNox & I-unlock + I-patch ang go-sdl2 Android bug
+          # 3. Clone OpenNox & I-patch gamit ang Python ang go-sdl2 Android bug
           if [ ! -d "opennox" ]; then
             git clone --depth 1 "${GH_BASE}/noxworld-dev/opennox.git" opennox
           fi
@@ -183,7 +182,14 @@ jobs:
           go mod download
           GOMODCACHE=$(go env GOMODCACHE)
           chmod -R +w "$GOMODCACHE"
-          find "$GOMODCACHE" -path "*go-sdl2*/sdl/system_android.go" -exec sed -i 's/return C.SDL_AndroidRequestPermission(\([^)]*\))/return C.SDL_AndroidRequestPermission(\1) == C.SDL_TRUE/' {} \;
+          python3 -c '
+          import glob, os
+          for p in glob.glob(os.environ["GOMODCACHE"] + "/**/sdl/system_android.go", recursive=True):
+              s = open(p).read()
+              s = s.replace("return bool(C.SDL_AndroidRequestPermission(_permission))", "return C.SDL_AndroidRequestPermission(_permission) == C.SDL_TRUE")
+              s = s.replace("return C.SDL_AndroidRequestPermission(_permission)", "return C.SDL_AndroidRequestPermission(_permission) == C.SDL_TRUE")
+              open(p, "w").write(s)
+          ' GOMODCACHE="$GOMODCACHE"
 
           MOD_PATH=$(awk '/^module /{print $2; exit}' go.mod)
           mkdir -p cmd/android_nox

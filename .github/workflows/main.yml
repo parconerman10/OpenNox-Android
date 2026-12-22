@@ -29,7 +29,9 @@ jobs:
       - name: Clone & Build OpenNox + SDL2
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/26.1.10909125
+          CMAKE_BIN_DIR: ${{ env.ANDROID_HOME }}/cmake/3.22.1/bin
         run: |
+          export PATH="$CMAKE_BIN_DIR:$PATH"
           mkdir -p native-deps/include
 
           cat << 'EOF' > native-deps/include/glob.h
@@ -67,8 +69,9 @@ jobs:
             git clone --depth 1 "${GH_BASE}/noxworld-dev/opennox.git" opennox
           fi
 
-          cmake -S . -B build-android \
-            -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake \
+          cmake -S . -B build-android -G Ninja \
+            -DCMAKE_MAKE_PROGRAM="$CMAKE_BIN_DIR/ninja" \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a \
             -DANDROID_PLATFORM=android-24 \
             -DCMAKE_C_FLAGS="-I$(pwd)/native-deps/include" \

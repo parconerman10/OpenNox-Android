@@ -81,15 +81,6 @@ jobs:
           mkdir -p app/src/main/jniLibs/arm64-v8a
           find build-android -name "*.so" -exec cp {} app/src/main/jniLibs/arm64-v8a/ \;
 
-      - name: Fix AndroidManifest.xml Merger Conflicts
-        run: |
-          MANIFEST="app/src/main/AndroidManifest.xml"
-          if [ -f "$MANIFEST" ]; then
-            grep -q 'xmlns:tools=' "$MANIFEST" || sed -i 's/<manifest /<manifest xmlns:tools="http:\/\/https://android.com\/tools" /' "$MANIFEST"
-            grep -q 'tools:replace=' "$MANIFEST" || sed -i 's/<application /<application tools:replace="android:allowBackup,android:icon,android:label,android:theme" /' "$MANIFEST"
-            sed -i 's/<activity /<activity android:exported="true" /g' "$MANIFEST"
-          fi
-
       - name: Initialize Gradle Wrapper & Build APK
         run: |
           if [ ! -f "./gradlew" ]; then

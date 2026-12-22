@@ -64,8 +64,14 @@ jobs:
           printf '<?xml version="1.0" encoding="utf-8"?>\n<resources><style name="NoxTheme" parent="@android:style/Theme.NoTitleBar.Fullscreen" /></resources>\n' > app/src/main/res/values/styles.xml
           printf '<?xml version="1.0" encoding="utf-8"?>\n<resources><style name="NoxTheme" parent="@android:style/Theme.NoTitleBar.Fullscreen"><item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item></style></resources>\n' > app/src/main/res/values-v28/styles.xml
 
-          export ACT="MainActivity"
-          find app/src/main/java -name "NoxLauncherActivity.java" | grep -q . && export ACT="NoxLauncherActivity"
+          PKG="com.opennox.android"
+          ACT="NoxLauncherActivity"
+          if ! find app/src/main/java -name "NoxLauncherActivity.java" | grep -q .; then
+            PKG="com.parconerman10.opennox"
+            ACT="MainActivity"
+          fi
+
+          export PKG ACT
           python3 -c '
           import os
           u1 = "http://schemas." + "android." + "com/apk/res/android"
@@ -90,15 +96,37 @@ jobs:
           open("app/src/main/AndroidManifest.xml", "w").write(xml)
           '
 
-          find app/src/main/java -maxdepth 5 -name "*.java" ! -path "*org/libsdl*" -exec sed -i 's/super.onCreate(/java.io.File nb = new java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "noxrpg"); new java.io.File(nb, "Save").mkdirs(); try { android.system.Os.setenv("NOX_DATA_DIR", nb.getAbsolutePath(), true); android.system.Os.setenv("HOME", nb.getAbsolutePath(), true); } catch (Exception ignored) {} if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) { android.view.WindowManager.LayoutParams lp = getWindow().getAttributes(); lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES; getWindow().setAttributes(lp); } super.onCreate(/g' {} \;
-          printf 'pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }\nrootProject.name = "OpenNox"\ninclude ":app"\n' > settings.gradle
-          printf 'plugins { id "com.android.application" version "8.2.2" apply false }\n' > build.gradle
-          printf 'plugins { id "com.android.application" }\nandroid { namespace "com.parconerman10.opennox"; compileSdk 34; defaultConfig { applicationId "com.parconerman10.opennox"; minSdk 24; targetSdk 34; versionCode 1; versionName "1.0"; ndk { abiFilters "armeabi-v7a" } }; compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }; sourceSets { main { jniLibs.srcDirs = ["src/main/jniLibs"] } } }\ndependencies {}\n' > app/build.gradle
-          gradle wrapper --gradle-version 8.5 && chmod +x ./gradlew && ./gradlew assembleDebug
-          find app/build/outputs/apk -name "*.apk" -exec cp {} apk_out/ \;
+          # Auto-repair TouchOverlayView.java para kumpleto ang braces at methods
+          TOV_PATH=$(find app/src/main/java -name "TouchOverlayView.java" | head -n 1)
+          if [ -n "$TOV_PATH" ]; then
+            cat << EOF > "$TOV_PATH"
+          package ${PKG};
+          import android.content.Context;
+          import android.content.SharedPreferences;
+          import android.graphics.Canvas;
+          import android.graphics.Color;
+          import android.graphics.Paint;
+          import android.view.KeyEvent;
+          import android.view.MotionEvent;
+          import android.view.View;
+          import org.libsdl.app.SDLActivity;
+          import java.util.*;
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: OpenNox-Android-Debug-APK
-          path: apk_out/*.apk
-          if-no-files-found: error
+          public class TouchOverlayView extends View {
+              private static class HudButton {
+                  String id, label;
+                  float cx, cy, radius;
+                  int color, keyCode, mouseButton;
+                  boolean alsoLeftClick, isClassThemed, pressed = false;
+                  HudButton(String id, String label, float cx, float cy, float radius, int color, int keyCode, int mouseButton, boolean alsoLeftClick, boolean isClassThemed) {
+                      this.id = id; this.label = label; this.cx = cx; this.cy = cy; this.radius = radius;
+                      this.color = color; this.keyCode = keyCode; this.mouseButton = mouseButton;
+                      this.alsoLeftClick = alsoLeftClick; this.isClassThemed = isClassThemed;
+                  }
+                  boolean contains(float x, float y) { float dx = x - cx, dy = y - cy; return (dx*dx + dy*dy) <= (radius*radius*1.2f); }
+              }
+              private final List<HudButton> buttons = new ArrayList<>();
+              private final Map<Integer, HudButton> activePointers = new HashMap<>();
+              private final SharedPreferences prefs;
+              private boolean editMode = false;
+              private HudButton draggingButton = null;

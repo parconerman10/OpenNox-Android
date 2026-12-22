@@ -49,7 +49,7 @@ jobs:
           cp openal-build/libopenal.so app/src/main/jniLibs/arm64-v8a/
           cp -r openal-src/include/AL native-deps/include/
 
-          # 3. Create GL/glx.h stub (with GLubyte) & pkg-config files
+          # 3. Create GL/glx.h stub & pkg-config files
           cat << 'EOF' > native-deps/include/GL/glx.h
           #ifndef _DUMMY_GLX_H
           #define _DUMMY_GLX_H
@@ -93,7 +93,7 @@ jobs:
           Cflags: -I\${includedir}
           EOF
 
-          # 4. Clone OpenNox, patch go-sdl2 cleanly via Python, and build
+          # 4. Clone OpenNox, regex-patch system_android.go, and build
           git clone --depth 1 "https://${GH_HOST}/opennox/opennox.git" opennox-src
           MOD_DIR=$(dirname $(find opennox-src -name "go.mod" | head -n 1))
           cd "$MOD_DIR"
@@ -101,9 +101,10 @@ jobs:
           SYS_ANDROID=$(find $(go env GOPATH)/pkg/mod -name "system_android.go" | head -n 1)
           chmod -R u+w "$(dirname "$SYS_ANDROID")"
           python3 -c '
+          import re
           p = "'"$SYS_ANDROID"'"
           s = open(p).read()
-          s = s.replace("return bool(C.SDL_AndroidRequestPermission(cPermission))", "return C.SDL_AndroidRequestPermission(cPermission) != 0")
+          s = re.sub(r"return\s+bool\s*\(\s*C\.SDL_AndroidRequestPermission\s*\(\s*cPermission\s*\)\s*\)", "return C.SDL_AndroidRequestPermission(cPermission) != 0", s)
           open(p, "w").write(s)
           '
 

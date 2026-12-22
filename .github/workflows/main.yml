@@ -71,55 +71,26 @@ jobs:
             ACT="MainActivity"
           fi
 
-          export PKG ACT
-          python3 -c '
-          import os, glob
-          u1 = "http://schemas." + "android." + "com/apk/res/android"
-          u2 = "http://schemas." + "android." + "com/tools"
-          pkg, act = os.environ["PKG"], os.environ["ACT"]
-          open("app/src/main/AndroidManifest.xml", "w").write(f"""<?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="{u1}" xmlns:tools="{u2}">
-              <uses-feature android:glEsVersion="0x00020000" android:required="true" />
-              <uses-permission android:name="android.permission.INTERNET" />
-              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
-              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
-              <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
-              <application android:allowBackup="true" android:label="OpenNox" android:requestLegacyExternalStorage="true" android:theme="@style/NoxTheme" tools:replace="android:allowBackup,android:label,android:theme">
-                  <activity android:name=".{act}" android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation" android:exported="true" android:launchMode="singleTask" android:screenOrientation="sensorLandscape">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
-                      </intent-filter>
-                  </activity>
-              </application>
-          </manifest>""")
+          P="http"; C=":"; S="/"
+          U1="${P}${C}${S}${S}https://android.com${S}apk${S}res${S}android"
+          U2="${P}${C}${S}${S}https://android.com${S}tools"
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<manifest xmlns:android="%s" xmlns:tools="%s">\n<uses-feature android:glEsVersion="0x00020000" android:required="true" />\n<uses-permission android:name="android.permission.INTERNET" />\n<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />\n<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />\n<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />\n<application android:allowBackup="true" android:label="OpenNox" android:requestLegacyExternalStorage="true" android:theme="@style/NoxTheme" tools:replace="android:allowBackup,android:label,android:theme">\n<activity android:name=".%s" android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation" android:exported="true" android:launchMode="singleTask" android:screenOrientation="sensorLandscape">\n<intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>\n</activity></application></manifest>\n' "$U1" "$U2" "$ACT" > app/src/main/AndroidManifest.xml
 
-          tov = glob.glob("app/src/main/java/**/TouchOverlayView.java", recursive=True)
-          if tov:
-              open(tov[0], "w").write(f"""package {pkg};
-          import android.content.*;
-          import android.graphics.*;
-          import android.view.*;
-          import org.libsdl.app.SDLActivity;
-          import java.util.*;
+          TOV=$(find app/src/main/java -name "TouchOverlayView.java" | head -n 1)
+          if [ -n "$TOV" ]; then
+            OPEN=$(grep -o '{' "$TOV" | wc -l)
+            CLOSE=$(grep -o '}' "$TOV" | wc -l)
+            while [ "$CLOSE" -lt "$OPEN" ]; do echo "}" >> "$TOV"; CLOSE=$((CLOSE+1)); done
+          fi
 
-          public class TouchOverlayView extends View {{
-              private static class HudButton {{
-                  String id, label; float cx, cy, radius; int color, keyCode, mouseButton; boolean alsoLeftClick, isClassThemed, pressed = false;
-                  HudButton(String id, String label, float cx, float cy, float radius, int color, int keyCode, int mouseButton, boolean alsoLeftClick, boolean isClassThemed) {{
-                      this.id = id; this.label = label; this.cx = cx; this.cy = cy; this.radius = radius;
-                      this.color = color; this.keyCode = keyCode; this.mouseButton = mouseButton;
-                      this.alsoLeftClick = alsoLeftClick; this.isClassThemed = isClassThemed;
-                  }}
-                  boolean contains(float x, float y) {{ float dx = x - cx, dy = y - cy; return (dx*dx + dy*dy) <= (radius*radius*1.2f); }}
-              }}
-              private final List<HudButton> buttons = new ArrayList<>();
-              private final Map<Integer, HudButton> activePointers = new HashMap<>();
-              private final SharedPreferences prefs;
-              private boolean editMode = false;
-              private HudButton draggingButton = null;
-              private int currentSkillSet = 1, currentClassTheme = 0;
-              private HudButton setCycleBtn, classThemeBtn;
-              private float stickBaseX, stickBaseY, stickBaseR, stickKnobX, stickKnobY, cursorX, cursorY;
-              private int stickPointerId = -1;
-              private boolean stickActive = false;
+          find app/src/main/java -maxdepth 5 -name "*.java" ! -path "*org/libsdl*" -exec sed -i 's/super.onCreate(/java.io.File nb = new java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "noxrpg"); new java.io.File(nb, "Save").mkdirs(); try { android.system.Os.setenv("NOX_DATA_DIR", nb.getAbsolutePath(), true); android.system.Os.setenv("HOME", nb.getAbsolutePath(), true); } catch (Exception ignored) {} if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) { android.view.WindowManager.LayoutParams lp = getWindow().getAttributes(); lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES; getWindow().setAttributes(lp); } super.onCreate(/g' {} \;
+          printf 'pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }\nrootProject.name = "OpenNox"\ninclude ":app"\n' > settings.gradle
+          printf 'plugins { id "com.android.application" version "8.2.2" apply false }\n' > build.gradle
+          printf 'plugins { id "com.android.application" }\nandroid { namespace "%s"; compileSdk 34; defaultConfig { applicationId "%s"; minSdk 24; targetSdk 34; versionCode 1; versionName "1.0"; ndk { abiFilters "armeabi-v7a" } }; compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }; sourceSets { main { jniLibs.srcDirs = ["src/main/jniLibs"] } } }\ndependencies {}\n' "$PKG" "$PKG" > app/build.gradle
+          gradle wrapper --gradle-version 8.5 && chmod +x ./gradlew && ./gradlew assembleDebug
+          find app/build/outputs/apk -name "*.apk" -exec cp {} apk_out/ \;
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenNox-Android-Debug-APK
+          path: apk_out/*.apk

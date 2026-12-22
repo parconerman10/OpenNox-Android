@@ -231,4 +231,3 @@ public class TouchOverlayView extends View {
         if (dist(x, y, s2x, s2y)   <= skillRadius * 1.2f) { sendKey(KeyEvent.KEYCODE_S, pressed); return true; }
         if (dist(x, y, s3x, s3y)   <= skillRadius * 1.2f) { sendKey(KeyEvent.KEYCODE_D, pressed); return true; }
         if (dist(x, y, hpX, hpY)   <= utilRadius * 1.25f) { sendKey(KeyEvent.KEYCODE_H, pressed); return true; }
-

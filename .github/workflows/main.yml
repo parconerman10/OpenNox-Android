@@ -173,7 +173,7 @@ jobs:
           Cflags: -I\${includedir} -I\${includedir}/AL
           EOF
 
-          # 3. Clone OpenNox & I-patch gamit ang Python ang go-sdl2 Android bug
+          # 3. Clone OpenNox & I-patch ang go-sdl2 Android bug
           if [ ! -d "opennox" ]; then
             git clone --depth 1 "${GH_BASE}/noxworld-dev/opennox.git" opennox
           fi
@@ -188,7 +188,7 @@ jobs:
               lines = open(p).readlines()
               out = []
               for line in lines:
-                  if "SDL_AndroidRequestPermission" in line and "return" in line and "SDL_TRUE" not in line:
+                  if "SDL_AndroidRequestPermission(" in line and "SDL_TRUE" not in line and "func " not in line:
                       line = line.rstrip("\n") + " == C.SDL_TRUE\n"
                   out.append(line)
               open(p, "w").writelines(out)

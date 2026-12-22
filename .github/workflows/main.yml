@@ -100,8 +100,7 @@ jobs:
             -DCMAKE_CXX_FLAGS="-I$(pwd)/native-deps/include -std=gnu++17 -D_FORTIFY_SOURCE=0 -Wno-everything -Wno-error -fpermissive" \
             -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--unresolved-symbols=ignore-all"
 
-          sed -i 's/-Wl,--no-undefined//g' build-android/build.ninja
-          sed -i 's/--no-undefined//g' build-android/build.ninja
+          sed -i 's/--no-undefined/--allow-shlib-undefined/g' build-android/build.ninja
 
           "$CMAKE_BIN" --build build-android -j2
 

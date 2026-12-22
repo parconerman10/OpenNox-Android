@@ -39,7 +39,6 @@ jobs:
           NDK_DIR="$ANDROID_SDK_DIR/ndk/26.1.10909125"
           CMAKE_BIN="$ANDROID_SDK_DIR/cmake/3.22.1/bin/cmake"
           NINJA_BIN="$(which ninja)"
-          TOOLCHAIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
 
           mkdir -p native-deps/include
 
@@ -92,9 +91,6 @@ jobs:
             git clone --depth 1 "${GH_BASE}/noxworld-dev/opennox.git" opennox
           fi
 
-          # I-allow ang undefined symbols sa NDK linker kung may natitirang desktop-only stubs
-          sed -i 's/--no-undefined/--allow-shlib-undefined/g' "$NDK_DIR/build/cmake/android.toolchain.cmake" || true
-
           "$CMAKE_BIN" -S . -B build-android -G Ninja \
             -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" \
             -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
@@ -102,7 +98,11 @@ jobs:
             -DANDROID_PLATFORM=android-24 \
             -DCMAKE_C_FLAGS="-I$(pwd)/native-deps/include -std=gnu11 -D_FORTIFY_SOURCE=0 -Wno-everything -Wno-error" \
             -DCMAKE_CXX_FLAGS="-I$(pwd)/native-deps/include -std=gnu++17 -D_FORTIFY_SOURCE=0 -Wno-everything -Wno-error -fpermissive" \
-            -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--allow-shlib-undefined -Wl,--unresolved-symbols=ignore-all"
+            -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--unresolved-symbols=ignore-all"
+
+          sed -i 's/-Wl,--no-undefined//g' build-android/build.ninja
+          sed -i 's/--no-undefined//g' build-android/build.ninja
+
           "$CMAKE_BIN" --build build-android -j2
 
           mkdir -p app/src/main/jniLibs/armeabi-v7a

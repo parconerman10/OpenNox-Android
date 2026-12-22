@@ -1,65 +1,210 @@
-package com.opennox.android;
+package com.parconerman10.opennox;
 
+import android.Manifest;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.Settings;
+import android.system.Os;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 import org.libsdl.app.SDLActivity;
+
 import java.io.File;
 
-public class NoxLauncherActivity extends SDLActivity {
-    private static final String NOX_DIR = "/sdcard/Nox";
+public class MainActivity extends SDLActivity {
+
+    private TouchOverlayView touchOverlay;
+    private TextView watermarkText;
+    private TextView hudToggleBtn;
+    private TextView editHudBtn;
+    private boolean isHudVisible = false;
+    private boolean isEditMode = false;
+    private String gameDataPath;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        if (!hasStoragePermission()) {
-            requestStoragePermission();
-        }
-        File gameDir = new File(NOX_DIR);
-        if (!gameDir.exists()) {
-            Toast.makeText(this, "Ilagay ang Nox game files sa /sdcard/Nox/", Toast.LENGTH_LONG).show();
-        }
+        setupGameDirectory();
+        requestStoragePermissions();
         super.onCreate(savedInstanceState);
 
-        TouchOverlayView overlay = new TouchOverlayView(this);
-        addContentView(overlay, new FrameLayout.LayoutParams(
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        hideSystemUI();
+        setupCustomOverlay();
+    }
+
+    private void setupGameDirectory() {
+        File downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+        File noxDir = new File(downloadDir, "noxrpg");
+        if (!noxDir.exists()) {
+            noxDir.mkdirs();
+        }
+        gameDataPath = noxDir.getAbsolutePath();
+
+        try {
+            Os.setenv("NOX_DATA_DIR", gameDataPath, true);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private void requestStoragePermissions() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (!Environment.isExternalStorageManager()) {
+                Toast.makeText(this, "I-allow ang file access para mabasa ang Download/noxrpg", Toast.LENGTH_LONG).show();
+                try {
+                    Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+                    intent.setData(Uri.parse("package:" + getPackageName()));
+                    startActivity(intent);
+                } catch (Exception e) {
+                    Intent intent = new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
+                    startActivity(intent);
+                }
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{
+                        Manifest.permission.READ_EXTERNAL_STORAGE,
+                        Manifest.permission.WRITE_EXTERNAL_STORAGE
+                }, 101);
+            }
+        }
+    }
+
+    private void setupCustomOverlay() {
+        FrameLayout root = (FrameLayout) mLayout;
+
+        touchOverlay = new TouchOverlayView(this);
+        touchOverlay.setVisibility(View.GONE);
+        root.addView(touchOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-        ));
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        watermarkText = new TextView(this);
+        watermarkText.setText("OpenNox Android Port • parconerman10");
+        watermarkText.setTextColor(Color.argb(190, 220, 220, 220));
+        watermarkText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        watermarkText.setTypeface(Typeface.DEFAULT_BOLD);
+        watermarkText.setShadowLayer(4f, 1f, 1f, Color.BLACK);
+        FrameLayout.LayoutParams wmParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        wmParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        wmParams.bottomMargin = 16;
+        root.addView(watermarkText, wmParams);
+
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        FrameLayout.LayoutParams topBarParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        topBarParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        topBarParams.topMargin = 10;
+
+        hudToggleBtn = new TextView(this);
+        hudToggleBtn.setText("SHOW CONTROLS");
+        hudToggleBtn.setTextColor(Color.WHITE);
+        hudToggleBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        hudToggleBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        hudToggleBtn.setBackgroundColor(Color.argb(150, 20, 20, 20));
+        hudToggleBtn.setPadding(22, 10, 22, 10);
+
+        editHudBtn = new TextView(this);
+        editHudBtn.setText("EDIT POS");
+        editHudBtn.setTextColor(Color.YELLOW);
+        editHudBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        editHudBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        editHudBtn.setBackgroundColor(Color.argb(150, 40, 30, 10));
+        editHudBtn.setPadding(22, 10, 22, 10);
+        editHudBtn.setVisibility(View.GONE);
+
+        LinearLayout.LayoutParams itemMargin = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        itemMargin.leftMargin = 12;
+
+        topBar.addView(hudToggleBtn);
+        topBar.addView(editHudBtn, itemMargin);
+        root.addView(topBar, topBarParams);
+
+        hudToggleBtn.setOnClickListener(v -> {
+            isHudVisible = !isHudVisible;
+            if (isHudVisible) {
+                touchOverlay.setVisibility(View.VISIBLE);
+                watermarkText.setVisibility(View.GONE);
+                editHudBtn.setVisibility(View.VISIBLE);
+                hudToggleBtn.setText("HIDE HUD");
+            } else {
+                isEditMode = false;
+                touchOverlay.setEditMode(false);
+                editHudBtn.setText("EDIT POS");
+                editHudBtn.setVisibility(View.GONE);
+                touchOverlay.setVisibility(View.GONE);
+                watermarkText.setVisibility(View.VISIBLE);
+                hudToggleBtn.setText("SHOW CONTROLS");
+            }
+        });
+
+        editHudBtn.setOnClickListener(v -> {
+            isEditMode = !isEditMode;
+            touchOverlay.setEditMode(isEditMode);
+            if (isEditMode) {
+                editHudBtn.setText("SAVE POS");
+                Toast.makeText(this, "I-drag ang kahit anong button para ilipat", Toast.LENGTH_SHORT).show();
+            } else {
+                editHudBtn.setText("EDIT POS");
+                Toast.makeText(this, "Naka-save na ang pwesto ng controls!", Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            hideSystemUI();
+        }
+    }
+
+    private void hideSystemUI() {
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_FULLSCREEN
+        );
     }
 
     @Override
     protected String[] getLibraries() {
         return new String[]{
-            "SDL2",
-            "openal",
-            "opennox"
+                "SDL2",
+                "openal",
+                "opennox"
         };
     }
 
-    private boolean hasStoragePermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            return Environment.isExternalStorageManager();
+    @Override
+    protected String[] getArguments() {
+        if (gameDataPath == null) {
+            setupGameDirectory();
         }
-        return true;
-    }
-
-    private void requestStoragePermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try {
-                Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-                intent.setData(Uri.parse("package:" + getPackageName()));
-                startActivity(intent);
-            } catch (Exception e) {
-                Intent intent = new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
-                startActivity(intent);
-            }
-        }
+        return new String[]{
+                "--data=" + gameDataPath
+        };
     }
 }
-

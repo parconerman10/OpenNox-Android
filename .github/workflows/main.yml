@@ -224,11 +224,10 @@ jobs:
           go build -mod=vendor -buildmode=c-shared -o "${ROOT_DIR}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
           cd "${ROOT_DIR}"
 
-      - name: Build Android APK
+      - name: Generate Gradle Config & Build APK
         run: |
-          if [ ! -f "settings.gradle" ] && [ ! -f "settings.gradle.kts" ]; then
-            cat << 'EOF' > settings.gradle
-          pluginManagement {
+          python3 -c '
+          open("settings.gradle", "w").write("""pluginManagement {
               repositories {
                   google()
                   mavenCentral()
@@ -243,25 +242,19 @@ jobs:
               }
           }
           rootProject.name = "OpenNox-Android"
-          include ':app'
-          EOF
-          fi
+          include ":app"
+          """)
 
-          if [ ! -f "build.gradle" ] && [ ! -f "build.gradle.kts" ]; then
-            cat << 'EOF' > build.gradle
-          plugins {
-              id 'com.android.application' version '8.2.2' apply false
+          open("build.gradle", "w").write("""plugins {
+              id "com.android.application" version "8.2.2" apply false
           }
-          EOF
-          fi
+          """)
 
-          if [ ! -f "app/build.gradle" ] && [ ! -f "app/build.gradle.kts" ]; then
-            cat << 'EOF' > app/build.gradle
-          plugins {
-              id 'com.android.application'
+          open("app/build.gradle", "w").write("""plugins {
+              id "com.android.application"
           }
           android {
-              namespace 'com.parconerman10.opennox'
+              namespace "com.parconerman10.opennox"
               compileSdk 34
               defaultConfig {
                   applicationId "com.parconerman10.opennox"
@@ -269,8 +262,17 @@ jobs:
                   targetSdk 34
                   versionCode 1
                   versionName "1.0"
-                  ndk { abiFilters 'armeabi-v7a' }
+                  ndk { abiFilters "armeabi-v7a" }
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
                   targetCompatibility JavaVersion.VERSION_17
+              }
+              sourceSets {
+                  main { jniLibs.srcDirs = ["src/main/jniLibs"] }
+              }
+          }
+          dependencies {}
+          """)
+          '
+          gradle wrapper --gradle-version 8.5

@@ -29,7 +29,7 @@ jobs:
           INC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include"
           ROOT="$(pwd)"
           mkdir -p native-deps/include/GL native-deps/pkgconfig \
-            app/src/main/jniLibs/armeabi-v7a app/src/main/java/org/libsdl/app
+            app/src/main/jniLibs/arm64-v8a app/src/main/java/org/libsdl/app
           python3 -c '
           code = """#ifndef _GLOB_H
           #define _GLOB_H
@@ -98,7 +98,7 @@ jobs:
           """
           open("native-deps/include/GL/glx.h", "w").write(glx)
           '
-                    GH="https://github.com"
+          GH="https://github.com"
           git clone --depth 1 --branch release-2.30.0 "${GH}/libsdl-org/SDL.git" SDL2
           sed -i 's/SDL_GL_CreateContext(SDL_Window \*window)/SDL_GL_CreateContext_Real(SDL_Window *window); SDL_GLContext SDL_GL_CreateContext(SDL_Window *window) { SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0); return SDL_GL_CreateContext_Real(window); } SDL_GLContext SDL_GL_CreateContext_Real(SDL_Window *window)/g' SDL2/src/video/SDL_video.c
           python3 -c 'import re; p="SDL2/src/video/android/SDL_androidvideo.c"; s=open(p).read(); s=re.sub(r"if\s*\(\s*Android_Window\s*\)\s*\{[^}]*Android only supports one window[^}]*\}", "if (Android_Window) { Android_DestroyWindow(_this, Android_Window); }", s); open(p,"w").write(s)'
@@ -106,29 +106,29 @@ jobs:
           "$CMAKE" -S SDL2 -B b-sdl -G Ninja \
             -DCMAKE_MAKE_PROGRAM="$NINJA" \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24 \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
             -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF
           "$CMAKE" --build b-sdl -j2
-          find b-sdl -name "libSDL2.so" -exec cp {} app/src/main/jniLibs/armeabi-v7a/ \;
+          find b-sdl -name "libSDL2.so" -exec cp {} app/src/main/jniLibs/arm64-v8a/ \;
           git clone --depth 1 --branch 1.23.1 "${GH}/kcat/openal-soft.git" openal-soft
           "$CMAKE" -S openal-soft -B b-al -G Ninja \
             -DCMAKE_MAKE_PROGRAM="$NINJA" \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24 \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
             -DLIBTYPE=SHARED -DALSOFT_UTILS=OFF -DALSOFT_EXAMPLES=OFF -DALSOFT_TESTS=OFF \
             -DALSOFT_BACKEND_OPENSL=ON
           "$CMAKE" --build b-al -j2
-          find b-al -name "libopenal.so" -exec cp {} app/src/main/jniLibs/armeabi-v7a/ \;
-          printf "prefix=${ROOT}/SDL2\nlibdir=${ROOT}/app/src/main/jniLibs/armeabi-v7a\nincludedir=${ROOT}/SDL2/include\nName: sdl2\nDescription: SDL2\nVersion: 2.30.0\nLibs: -L\${libdir} -lSDL2\nCflags: -I\${includedir}\n" > native-deps/pkgconfig/sdl2.pc
+          find b-al -name "libopenal.so" -exec cp {} app/src/main/jniLibs/arm64-v8a/ \;
+          printf "prefix=${ROOT}/SDL2\nlibdir=${ROOT}/app/src/main/jniLibs/arm64-v8a\nincludedir=${ROOT}/SDL2/include\nName: sdl2\nDescription: SDL2\nVersion: 2.30.0\nLibs: -L\${libdir} -lSDL2\nCflags: -I\${includedir}\n" > native-deps/pkgconfig/sdl2.pc
           printf "prefix=${INC}\nlibdir=${INC}\nincludedir=${INC}\nName: gl\nDescription: GL\nVersion: 2.0\nLibs: -lGLESv3 -lGLESv2 -lEGL\nCflags: -I${ROOT}/native-deps/include -I\${includedir}\n" > native-deps/pkgconfig/gl.pc
-          printf "prefix=${ROOT}/openal-soft\nlibdir=${ROOT}/app/src/main/jniLibs/armeabi-v7a\nincludedir=${ROOT}/openal-soft/include\nName: OpenAL\nDescription: OpenAL\nVersion: 1.23.1\nLibs: -L\${libdir} -lopenal\nCflags: -I\${includedir} -I\${includedir}/AL\n" > native-deps/pkgconfig/openal.pc
+          printf "prefix=${ROOT}/openal-soft\nlibdir=${ROOT}/app/src/main/jniLibs/arm64-v8a\nincludedir=${ROOT}/openal-soft/include\nName: OpenAL\nDescription: OpenAL\nVersion: 1.23.1\nLibs: -L\${libdir} -lopenal\nCflags: -I\${includedir} -I\${includedir}/AL\n" > native-deps/pkgconfig/openal.pc
           git clone --depth 1 "${GH}/noxworld-dev/opennox.git" opennox && cd opennox/src && go mod vendor
           find vendor -path "*/sdl/system_android.go" -exec sh -c 'printf "package sdl\nfunc AndroidRequestPermission(p string) bool { return true }\n" > "$1"' _ {} \;
           find vendor -path "*/go-gl/gl/*" -name "procaddr.go" -exec sed -i 's/return fmt.Errorf/\/\/ ignore: _ = fmt.Errorf/g' {} \;
           python3 -c '
           import glob, os, re
           hdr = "#version 300 es\nprecision highp float;\nprecision highp int;"
-          fn = "\nvec4 decodeARGB1555(vec4 c) {\n  uint r5 = uint(round(c.r * 31.0));\n  uint g5 = uint(round(c.g * 31.0));\n  uint b5 = uint(round(c.b * 31.0));\n  uint a1 = uint(round(c.a));\n  uint raw = (r5 << 11u) | (g5 << 6u) | (b5 << 1u) | a1;\n  return vec4(float((raw >> 10u) & 31u) / 31.0, float((raw >> 5u) & 31u) / 31.0, float(raw & 31u) / 31.0, 1.0);\n}\n"
+          fn = "\nvec4 dec1555(vec4 c) {\n  uint r5 = uint(c.r * 31.0 + 0.5);\n  uint g5 = uint(c.g * 31.0 + 0.5);\n  uint b5 = uint(c.b * 31.0 + 0.5);\n  uint a1 = c.a > 0.5 ? 1u : 0u;\n  uint w = (r5 << 11u) | (g5 << 6u) | (b5 << 1u) | a1;\n  return vec4(float((w >> 10u) & 31u) / 31.0, float((w >> 5u) & 31u) / 31.0, float(w & 31u) / 31.0, 1.0);\n}\n"
           for p in glob.glob("**/*", recursive=True):
             if os.path.isfile(p) and p.endswith((".go", ".glsl", ".vert", ".frag")):
               s = open(p).read()
@@ -136,7 +136,7 @@ jobs:
                 s = s.replace("#version 150 core", hdr).replace("#version 150", hdr)
                 s = re.sub(r"(uniform\s+[^;=]+)\s*=[^;]+;", r"\1;", s)
                 s = re.sub(r"\bout\s+vec4\s+(\w+)\s*;", r"layout(location = 0) out vec4 \1;" + fn, s)
-                s = re.sub(r"\btexture\s*\(([^,]+),\s*([^)]+)\)", r"decodeARGB1555(texture(\1, \2))", s)
+                s = re.sub(r"\btexture\s*\(([^,]+),\s*([^)]+)\)", r"dec1555(texture(\1, \2))", s)
                 open(p, "w").write(s)
           '
           find . -type f -name "*.go" -exec sed -i 's/gl\.RGBA, gl\.RGBA, gl\.UNSIGNED_SHORT_1_5_5_5_REV/gl.RGB5_A1, gl.RGBA, gl.UNSIGNED_SHORT_5_5_5_1/g; s/gl\.BGRA, gl\.UNSIGNED_SHORT_1_5_5_5_REV/gl.RGBA, gl.UNSIGNED_SHORT_5_5_5_1/g; s/gl\.BGRA/gl.RGBA/g; s/gl\.UNSIGNED_SHORT_1_5_5_5_REV/gl.UNSIGNED_SHORT_5_5_5_1/g' {} \;
@@ -146,13 +146,13 @@ jobs:
           export PKG_CONFIG_PATH="${ROOT}/native-deps/pkgconfig"
           export CGO_CFLAGS_ALLOW=".*"
           export CGO_LDFLAGS_ALLOW=".*"
-          export CGO_ENABLED=1 GOOS=android GOARCH=arm GOARM=7
-          export CC="$TC/armv7a-linux-androideabi24-clang"
-          export CXX="$TC/armv7a-linux-androideabi24-clang++"
+          export CGO_ENABLED=1 GOOS=android GOARCH=arm64
+          export CC="$TC/aarch64-linux-android24-clang"
+          export CXX="$TC/aarch64-linux-android24-clang++"
           export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -D_FORTIFY_SOURCE=0 -Wno-everything"
-          export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
+          export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/arm64-v8a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
           go build -mod=vendor -buildmode=c-shared \
-            -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
+            -o "${ROOT}/app/src/main/jniLibs/arm64-v8a/libopennox.so" ./cmd/android_nox
       - name: Build & Upload APK
         run: |
           mkdir -p app/src/main/res/values app/src/main/res/values-v28 app/src/main/java/com/opennox/android apk_out
@@ -169,7 +169,7 @@ jobs:
           printf '@Override public boolean onTouchEvent(MotionEvent e){ int a=e.getActionMasked(), ix=e.getActionIndex(), id=e.getPointerId(ix); float x=e.getX(ix), y=e.getY(ix);\nif(edit){ if(a==0){for(Btn b:btns)if(b.hit(x,y))drag=b; return true;} if(a==2&&drag!=null){drag.cx=x;drag.cy=y;invalidate();return true;} if(a==1||a==3){drag=null;setEditMode(true);return true;} return true; }\nif(a==0||a==5){ for(Btn b:btns)if(b.hit(x,y)){ b.prs=true; ptrs.put(id,b); if("ss".equals(b.id)){setIdx=(setIdx%%3)+1;b.lbl=setIdx==1?"SET: I":(setIdx==2?"SET: II":"SET: III");int fk=setIdx==1?KeyEvent.KEYCODE_F1:(setIdx==2?KeyEvent.KEYCODE_F2:KeyEvent.KEYCODE_F3);SDLActivity.onNativeKeyDown(fk);SDLActivity.onNativeKeyUp(fk);} else if("cls".equals(b.id)){clsIdx=(clsIdx+1)%%3;b.lbl=clsIdx==0?"WAR":(clsIdx==1?"CON":"WIZ");int nc=cCol();b.col=nc;for(Btn hb:btns)if(hb.cls)hb.col=nc;} else{if(b.key!=0)SDLActivity.onNativeKeyDown(b.key);if(b.mb!=0)SDLActivity.onNativeMouse(b.mb,0,cX,cY,false);if(b.lmb)SDLActivity.onNativeMouse(1,0,cX,cY,false);} invalidate();return true; } if(stkId==-1&&x<getWidth()*0.5f){stkId=id;stkAct=true;sbX=x;sbY=y;skX=x;skY=y;invalidate();return true;} cX=x;cY=y;SDLActivity.onNativeMouse(0,2,cX,cY,false);return true; }\nif(a==2){ for(int i=0;i<e.getPointerCount();i++){ int pid=e.getPointerId(i); float mx=e.getX(i),my=e.getY(i); if(pid==stkId){float dx=mx-sbX,dy=my-sbY,d=(float)Math.hypot(dx,dy);if(d>sbR){skX=sbX+(dx/d)*sbR;skY=sbY+(dy/d)*sbR;}else{skX=mx;skY=my;}if(d>6f){float ad=getHeight()*0.4f;cX=getWidth()*0.5f+(dx/d)*ad;cY=getHeight()*0.5f+(dy/d)*ad;SDLActivity.onNativeMouse(0,2,cX,cY,false);}} else if(!ptrs.containsKey(pid)){cX=mx;cY=my;SDLActivity.onNativeMouse(0,2,cX,cY,false);} } invalidate();return true; }\nif(a==1||a==6||a==3){ Btn r=ptrs.remove(id); if(r!=null){r.prs=false;if(!"ss".equals(r.id)&&!"cls".equals(r.id)){if(r.key!=0)SDLActivity.onNativeKeyUp(r.key);if(r.mb!=0)SDLActivity.onNativeMouse(r.mb,1,cX,cY,false);if(r.lmb)SDLActivity.onNativeMouse(1,1,cX,cY,false);}} if(id==stkId||a==1||a==3){stkId=-1;stkAct=false;} invalidate();return true; } return true; } }\n' >> "$T"
           printf 'pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }\nrootProject.name = "OpenNox"\ninclude ":app"\n' > settings.gradle
           printf 'plugins { id "com.android.application" version "8.2.2" apply false }\n' > build.gradle
-          printf 'plugins { id "com.android.application" }\nandroid { namespace "com.opennox.android"; compileSdk 34; defaultConfig { applicationId "com.opennox.android"; minSdk 24; targetSdk 34; versionCode 1; versionName "1.0"; ndk { abiFilters "armeabi-v7a" } }; compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }; sourceSets { main { jniLibs.srcDirs = ["src/main/jniLibs"] } } }\ndependencies {}\n' > app/build.gradle
+          printf 'plugins { id "com.android.application" }\nandroid { namespace "com.opennox.android"; compileSdk 34; defaultConfig { applicationId "com.opennox.android"; minSdk 24; targetSdk 34; versionCode 1; versionName "1.0"; ndk { abiFilters "arm64-v8a" } }; compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }; sourceSets { main { jniLibs.srcDirs = ["src/main/jniLibs"] } } }\ndependencies {}\n' > app/build.gradle
           gradle wrapper --gradle-version 8.5 && chmod +x ./gradlew && ./gradlew assembleDebug
           find app/build/outputs/apk -name "*.apk" -exec cp {} apk_out/ \;
       - uses: actions/upload-artifact@v4

@@ -81,12 +81,66 @@ jobs:
           glx = """#ifndef _GLX_H
           #define _GLX_H
           #include <dlfcn.h>
+          #include <stdint.h>
+          #include <stdlib.h>
+          #include <string.h>
           #include <EGL/egl.h>
           #include <GLES3/gl3.h>
+          #ifndef GL_UNSIGNED_SHORT_1_5_5_5_REV
+          #define GL_UNSIGNED_SHORT_1_5_5_5_REV 0x8366
+          #endif
+          #ifndef GL_BGRA
+          #define GL_BGRA 0x80E1
+          #endif
           typedef void (*__GLXextFuncPtr)(void);
           static void *_gles_lib = NULL;
+          static uint8_t *_conv_buf = NULL;
+          static size_t _conv_cap = 0;
           static void _gl_noop_stub(void) {}
+          static uint8_t *_nox_argb1555_to_rgba8(const void *pixels, int w, int h) {
+            if (!pixels || w <= 0 || h <= 0) return NULL;
+            size_t n = (size_t)w * (size_t)h;
+            size_t need = n * 4;
+            if (need > _conv_cap) {
+              _conv_buf = (uint8_t *)realloc(_conv_buf, need);
+              _conv_cap = need;
+            }
+            const uint16_t *src = (const uint16_t *)pixels;
+            uint8_t *dst = _conv_buf;
+            for (size_t i = 0; i < n; i++) {
+              uint16_t c = src[i];
+              uint8_t r = (uint8_t)((c >> 10) & 0x1F);
+              uint8_t g = (uint8_t)((c >> 5) & 0x1F);
+              uint8_t b = (uint8_t)(c & 0x1F);
+              dst[i*4 + 0] = (r << 3) | (r >> 2);
+              dst[i*4 + 1] = (g << 3) | (g >> 2);
+              dst[i*4 + 2] = (b << 3) | (b >> 2);
+              dst[i*4 + 3] = 255;
+            }
+            return _conv_buf;
+          }
+          static void _nox_glTexImage2D(GLenum t, GLint lvl, GLint ifmt, GLsizei w, GLsizei h, GLint b, GLenum fmt, GLenum type, const void *px) {
+            if (type == GL_UNSIGNED_SHORT_1_5_5_5_REV || type == GL_UNSIGNED_SHORT_5_5_5_1) {
+              uint8_t *rgba = _nox_argb1555_to_rgba8(px, w, h);
+              glTexImage2D(t, lvl, GL_RGBA8, w, h, b, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+              return;
+            }
+            if (fmt == GL_BGRA) fmt = GL_RGBA;
+            if (ifmt == GL_BGRA || ifmt == GL_RGB5_A1) ifmt = GL_RGBA8;
+            glTexImage2D(t, lvl, ifmt, w, h, b, fmt, type, px);
+          }
+          static void _nox_glTexSubImage2D(GLenum t, GLint lvl, GLint x, GLint y, GLsizei w, GLsizei h, GLenum fmt, GLenum type, const void *px) {
+            if (type == GL_UNSIGNED_SHORT_1_5_5_5_REV || type == GL_UNSIGNED_SHORT_5_5_5_1) {
+              uint8_t *rgba = _nox_argb1555_to_rgba8(px, w, h);
+              glTexSubImage2D(t, lvl, x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+              return;
+            }
+            if (fmt == GL_BGRA) fmt = GL_RGBA;
+            glTexSubImage2D(t, lvl, x, y, w, h, fmt, type, px);
+          }
           static inline __GLXextFuncPtr glXGetProcAddress(const unsigned char *p) {
+            if (strcmp((const char *)p, "glTexImage2D") == 0) return (__GLXextFuncPtr)_nox_glTexImage2D;
+            if (strcmp((const char *)p, "glTexSubImage2D") == 0) return (__GLXextFuncPtr)_nox_glTexSubImage2D;
             if (!_gles_lib) _gles_lib = dlopen("libGLESv3.so", RTLD_LAZY | RTLD_GLOBAL);
             __GLXextFuncPtr f = NULL;
             if (_gles_lib) f = (__GLXextFuncPtr)dlsym(_gles_lib, (const char *)p);
@@ -98,7 +152,7 @@ jobs:
           """
           open("native-deps/include/GL/glx.h", "w").write(glx)
           '
-          GH="https://github.com"
+             GH="https://github.com"
           git clone --depth 1 --branch release-2.30.0 "${GH}/libsdl-org/SDL.git" SDL2
           sed -i 's/SDL_GL_CreateContext(SDL_Window \*window)/SDL_GL_CreateContext_Real(SDL_Window *window); SDL_GLContext SDL_GL_CreateContext(SDL_Window *window) { SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0); return SDL_GL_CreateContext_Real(window); } SDL_GLContext SDL_GL_CreateContext_Real(SDL_Window *window)/g' SDL2/src/video/SDL_video.c
           python3 -c 'import re; p="SDL2/src/video/android/SDL_androidvideo.c"; s=open(p).read(); s=re.sub(r"if\s*\(\s*Android_Window\s*\)\s*\{[^}]*Android only supports one window[^}]*\}", "if (Android_Window) { Android_DestroyWindow(_this, Android_Window); }", s); open(p,"w").write(s)'
@@ -122,27 +176,13 @@ jobs:
           printf "prefix=${ROOT}/SDL2\nlibdir=${ROOT}/app/src/main/jniLibs/armeabi-v7a\nincludedir=${ROOT}/SDL2/include\nName: sdl2\nDescription: SDL2\nVersion: 2.30.0\nLibs: -L\${libdir} -lSDL2\nCflags: -I\${includedir}\n" > native-deps/pkgconfig/sdl2.pc
           printf "prefix=${INC}\nlibdir=${INC}\nincludedir=${INC}\nName: gl\nDescription: GL\nVersion: 2.0\nLibs: -lGLESv3 -lGLESv2 -lEGL\nCflags: -I${ROOT}/native-deps/include -I\${includedir}\n" > native-deps/pkgconfig/gl.pc
           printf "prefix=${ROOT}/openal-soft\nlibdir=${ROOT}/app/src/main/jniLibs/armeabi-v7a\nincludedir=${ROOT}/openal-soft/include\nName: OpenAL\nDescription: OpenAL\nVersion: 1.23.1\nLibs: -L\${libdir} -lopenal\nCflags: -I\${includedir} -I\${includedir}/AL\n" > native-deps/pkgconfig/openal.pc
-          git clone --depth 1 "${GH}/noxworld-dev/opennox.git" opennox && cd opennox/src && go mod vendor
+           git clone --depth 1 "${GH}/noxworld-dev/opennox.git" opennox && cd opennox/src && go mod vendor
           find vendor -path "*/sdl/system_android.go" -exec sh -c 'printf "package sdl\nfunc AndroidRequestPermission(p string) bool { return true }\n" > "$1"' _ {} \;
           find vendor -path "*/go-gl/gl/*" -name "procaddr.go" -exec sed -i 's/return fmt.Errorf/\/\/ ignore: _ = fmt.Errorf/g' {} \;
-          python3 -c '
-          import glob, os, re
-          hdr = "#version 300 es\nprecision highp float;\nprecision highp int;"
-          fn = "\nvec4 dec1555(vec4 c) {\n  uint r5 = uint(c.r * 31.0 + 0.5);\n  uint g5 = uint(c.g * 31.0 + 0.5);\n  uint b5 = uint(c.b * 31.0 + 0.5);\n  uint a1 = c.a > 0.5 ? 1u : 0u;\n  uint w = (r5 << 11u) | (g5 << 6u) | (b5 << 1u) | a1;\n  return vec4(float((w >> 10u) & 31u) / 31.0, float((w >> 5u) & 31u) / 31.0, float(w & 31u) / 31.0, 1.0);\n}\n"
-          for p in glob.glob("**/*", recursive=True):
-            if os.path.isfile(p) and p.endswith((".go", ".glsl", ".vert", ".frag")):
-              s = open(p).read()
-              if "#version 150" in s:
-                s = s.replace("#version 150 core", hdr).replace("#version 150", hdr)
-                s = re.sub(r"(uniform\s+[^;=]+)\s*=[^;]+;", r"\1;", s)
-                s = re.sub(r"\bout\s+vec4\s+(\w+)\s*;", r"layout(location = 0) out vec4 \1;" + fn, s)
-                s = re.sub(r"\btexture\s*\(([^,]+),\s*([^)]+)\)", r"dec1555(texture(\1, \2))", s)
-                open(p, "w").write(s)
-          '
-          find . -type f -name "*.go" -exec sed -i 's/gl\.RGBA, gl\.RGBA, gl\.UNSIGNED_SHORT_1_5_5_5_REV/gl.RGB5_A1, gl.RGBA, gl.UNSIGNED_SHORT_5_5_5_1/g; s/gl\.BGRA, gl\.UNSIGNED_SHORT_1_5_5_5_REV/gl.RGBA, gl.UNSIGNED_SHORT_5_5_5_1/g; s/gl\.BGRA/gl.RGBA/g; s/gl\.UNSIGNED_SHORT_1_5_5_5_REV/gl.UNSIGNED_SHORT_5_5_5_1/g' {} \;
+          python3 -c 'import glob, os, re; hdr="#version 300 es\nprecision highp float;\nprecision highp int;"; [open(p,"w").write(re.sub(r"\bout\s+vec4\s+", "layout(location = 0) out vec4 ", re.sub(r"(uniform\s+[^;=]+)\s*=[^;]+;", r"\1;", s.replace("#version 150 core",hdr).replace("#version 150",hdr)))) for p in glob.glob("**/*",recursive=True) if os.path.isfile(p) and p.endswith((".go",".glsl",".vert",".frag")) and "#version 150" in (s:=open(p).read())]'
           MOD=$(awk '/^module /{print $2; exit}' go.mod)
           mkdir -p cmd/android_nox
-          printf 'package main\n/*\n#include <stdlib.h>\n*/\nimport "C"\nimport ("fmt";"os";"syscall";"unsafe";opennox "%s")\n//export SDL_main\nfunc SDL_main(argc C.int, argv **C.char) C.int {\ndir := "/storage/emulated/0/Download/noxrpg"\n_ = os.Chdir(dir); _ = os.Setenv("NOX_DATA", dir); _ = os.Setenv("NOX_DATA_DIR", dir); _ = os.Setenv("HOME", dir); _ = os.Setenv("XDG_CONFIG_HOME", dir); _ = os.Setenv("ALSOFT_DRIVERS", "opensl")\nif f, err := os.Create(dir + "/engine_log.txt"); err == nil { syscall.Dup2(int(f.Fd()), 1); syscall.Dup2(int(f.Fd()), 2) }\nargs := make([]string, int(argc)); ptr := (*[1<<16]*C.char)(unsafe.Pointer(argv))[:argc:argc]\nfor i, s := range ptr { args[i] = C.GoString(s) }\nfmt.Println("BOOT ARGS:", args)\nos.Args = args\nif err := opennox.RunArgs(args); err != nil { fmt.Println("ERR:", err); return 1 }\nreturn 0\n}\nfunc main() {}\n' "$MOD" > cmd/android_nox/main.go
+          printf 'package main\n/*\n#include <stdlib.h>\n*/\nimport "C"\nimport ("fmt";"os";"runtime/debug";"syscall";"unsafe";opennox "%s")\n//export SDL_main\nfunc SDL_main(argc C.int, argv **C.char) C.int {\ndir := "/storage/emulated/0/Download/noxrpg"\n_ = os.Chdir(dir); _ = os.Setenv("NOX_DATA", dir); _ = os.Setenv("NOX_DATA_DIR", dir); _ = os.Setenv("HOME", dir); _ = os.Setenv("XDG_CONFIG_HOME", dir); _ = os.Setenv("ALSOFT_DRIVERS", "opensl"); _ = os.Setenv("GODEBUG", "asyncpreemptoff=1,cgocheck=0"); _ = os.Setenv("GOMEMLIMIT", "160MiB")\ndebug.SetGCPercent(20)\nif f, err := os.Create(dir + "/engine_log.txt"); err == nil { syscall.Dup2(int(f.Fd()), 1); syscall.Dup2(int(f.Fd()), 2) }\nargs := make([]string, int(argc)); ptr := (*[1<<16]*C.char)(unsafe.Pointer(argv))[:argc:argc]\nfor i, s := range ptr { args[i] = C.GoString(s) }\nfmt.Println("BOOT ARGS:", args)\nos.Args = args\nif err := opennox.RunArgs(args); err != nil { fmt.Println("ERR:", err); return 1 }\nreturn 0\n}\nfunc main() {}\n' "$MOD" > cmd/android_nox/main.go
           export PKG_CONFIG_PATH="${ROOT}/native-deps/pkgconfig"
           export CGO_CFLAGS_ALLOW=".*"
           export CGO_LDFLAGS_ALLOW=".*"
@@ -152,7 +192,7 @@ jobs:
           export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -D_FORTIFY_SOURCE=0 -Wno-everything"
           export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
           go build -mod=vendor -buildmode=c-shared \
-            -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
+            -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox      
       - name: Build & Upload APK
         run: |
           mkdir -p app/src/main/res/values app/src/main/res/values-v28 app/src/main/java/com/opennox/android apk_out

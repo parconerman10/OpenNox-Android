@@ -122,6 +122,27 @@ jobs:
           printf "prefix=${ROOT}/SDL2\nlibdir=${ROOT}/app/src/main/jniLibs/armeabi-v7a\nincludedir=${ROOT}/SDL2/include\nName: sdl2\nDescription: SDL2\nVersion: 2.30.0\nLibs: -L\${libdir} -lSDL2\nCflags: -I\${includedir}\n" > native-deps/pkgconfig/sdl2.pc
           printf "prefix=${INC}\nlibdir=${INC}\nincludedir=${INC}\nName: gl\nDescription: GL\nVersion: 2.0\nLibs: -lGLESv3 -lGLESv2 -lEGL\nCflags: -I${ROOT}/native-deps/include -I\${includedir}\n" > native-deps/pkgconfig/gl.pc
           printf "prefix=${ROOT}/openal-soft\nlibdir=${ROOT}/app/src/main/jniLibs/armeabi-v7a\nincludedir=${ROOT}/openal-soft/include\nName: OpenAL\nDescription: OpenAL\nVersion: 1.23.1\nLibs: -L\${libdir} -lopenal\nCflags: -I\${includedir} -I\${includedir}/AL\n" > native-deps/pkgconfig/openal.pc
+          git clone --depth 1 "${GH}/noxworld-dev/opennox.git" opennox && cd opennox/src && go mod vendor
+          find vendor -path "*/sdl/system_android.go" -exec sh -c 'printf "package sdl\nfunc AndroidRequestPermission(p string) bool { return true }\n" > "$1"' _ {} \;
+          find vendor -path "*/go-gl/gl/*" -name "procaddr.go" -exec sed -i 's/return fmt.Errorf/\/\/ ignore: _ = fmt.Errorf/g' {} \;
+          python3 -c '
+          import glob, os, re
+          hdr = "#version 300 es\nprecision highp float;\nprecision highp int;"
+          fn = "\nvec4 dec1555(vec4 c) {\n  uint r5 = uint(c.r * 31.0 + 0.5);\n  uint g5 = uint(c.g * 31.0 + 0.5);\n  uint b5 = uint(c.b * 31.0 + 0.5);\n  uint a1 = c.a > 0.5 ? 1u : 0u;\n  uint w = (r5 << 11u) | (g5 << 6u) | (b5 << 1u) | a1;\n  return vec4(float((w >> 10u) & 31u) / 31.0, float((w >> 5u) & 31u) / 31.0, float(w & 31u) / 31.0, 1.0);\n}\n"
+          for p in glob.glob("**/*", recursive=True):
+            if os.path.isfile(p) and p.endswith((".go", ".glsl", ".vert", ".frag")):
+              s = open(p).read()
+              if "#version 150" in s:
+                s = s.replace("#version 150 core", hdr).replace("#version 150", hdr)
+                s = re.sub(r"(uniform\s+[^;=]+)\s*=[^;]+;", r"\1;", s)
+                s = re.sub(r"\bout\s+vec4\s+(\w+)\s*;", r"layout(location = 0) out vec4 \1;" + fn, s)
+                s = re.sub(r"\btexture\s*\(([^,]+),\s*([^)]+)\)", r"dec1555(texture(\1, \2))", s)
+                open(p, "w").write(s)
+          '
+          find . -type f -name "*.go" -exec sed -i 's/gl\.RGBA, gl\.RGBA, gl\.UNSIGNED_SHORT_1_5_5_5_REV/gl.RGB5_A1, gl.RGBA, gl.UNSIGNED_SHORT_5_5_5_1/g; s/gl\.BGRA, gl\.UNSIGNED_SHORT_1_5_5_5_REV/gl.RGBA, gl.UNSIGNED_SHORT_5_5_5_1/g; s/gl\.BGRA/gl.RGBA/g; s/gl\.UNSIGNED_SHORT_1_5_5_5_REV/gl.UNSIGNED_SHORT_5_5_5_1/g' {} \;
+          MOD=$(awk '/^module /{print $2; exit}' go.mod)
+          mkdir -p cmd/android_nox
+          printf 'package main\n/*\n#include <stdlib.h>\n*/\nimport "C"\nimport ("fmt";"os";"syscall";"unsafe";opennox "%s")\n//export SDL_main\nfunc SDL_main(argc C.int, argv **C.char) C.int {\ndir := "/storage/emulated/0/Download/noxrpg"\n_ = os.Chdir(dir); _ = os.Setenv("NOX_DATA", dir); _ = os.Setenv("NOX_DATA_DIR", dir); _ = os.Setenv("HOME", dir); _ = os.Setenv("XDG_CONFIG_HOME", dir); _ = os.Setenv("ALSOFT_DRIVERS", "opensl")\nif f, err := os.Create(dir + "/engine_log.txt"); err == nil { syscall.Dup2(int(f.Fd()), 1); syscall.Dup2(int(f.Fd()), 2) }\nargs := make([]string, int(argc)); ptr := (*[1<<16]*C.char)(unsafe.Pointer(argv))[:argc:argc]\nfor i, s := range ptr { args[i] = C.GoString(s) }\nfmt.Println("BOOT ARGS:", args)\nos.Args = args\nif err := opennox.RunArgs(args); err != nil { fmt.Println("ERR:", err); return 1 }\nreturn 0\n}\nfunc main() {}\n' "$MOD" > cmd/android_nox/main.go
           export PKG_CONFIG_PATH="${ROOT}/native-deps/pkgconfig"
           export CGO_CFLAGS_ALLOW=".*"
           export CGO_LDFLAGS_ALLOW=".*"

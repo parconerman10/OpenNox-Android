@@ -224,7 +224,7 @@ jobs:
           \t_ = os.Setenv("ALSOFT_CONF", dir+"/alsoft.conf")
           \t_ = os.Setenv("GODEBUG", "asyncpreemptoff=1,cgocheck=0")
           \t_ = os.Setenv("GOMEMLIMIT", "180MiB")
-          \t_ = os.WriteFile(dir+"/alsoft.conf", []byte("drivers = opensl\\nfrequency = 44100\\nperiod_size = 1024\\nperiods = 4\\n"), 0644)
+          \t_ = os.WriteFile(dir+"/alsoft.conf", []byte("drivers = opensl\\nfrequency = 44100\\nchannels = stereo\\nsample-type = int16\\nhrtf = false\\nstereo-encoding = basic\\nresampler = linear\\n"), 0644)
           \tdebug.SetGCPercent(20)
           \tdebug.SetMaxStack(64 * 1024 * 1024)
           \tdebug.SetTraceback("all")
@@ -263,7 +263,7 @@ jobs:
           export CGO_ENABLED=1 GOOS=android GOARCH=arm GOARM=7
           export CC="$TC/armv7a-linux-androideabi24-clang"
           export CXX="$TC/armv7a-linux-androideabi24-clang++"
-          export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -D_FORTIFY_SOURCE=0 -Wno-everything"
+          export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -O1 -mno-unaligned-access -D_FORTIFY_SOURCE=0 -Wno-everything"
           export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
           go build -mod=vendor -buildmode=c-shared \
             -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox

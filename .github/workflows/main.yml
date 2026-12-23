@@ -182,7 +182,26 @@ jobs:
           python3 -c 'import glob, os, re; hdr="#version 300 es\nprecision highp float;\nprecision highp int;"; [open(p,"w").write(re.sub(r"\bout\s+vec4\s+", "layout(location = 0) out vec4 ", re.sub(r"(uniform\s+[^;=]+)\s*=[^;]+;", r"\1;", s.replace("#version 150 core",hdr).replace("#version 150",hdr)))) for p in glob.glob("**/*",recursive=True) if os.path.isfile(p) and p.endswith((".go",".glsl",".vert",".frag")) and "#version 150" in (s:=open(p).read())]'
           MOD=$(awk '/^module /{print $2; exit}' go.mod)
           mkdir -p cmd/android_nox
-          printf 'package main\n/*\n#include <stdlib.h>\n*/\nimport "C"\nimport ("fmt";"os";"runtime";"runtime/debug";"syscall";"unsafe";opennox "%s")\n//export SDL_main\nfunc SDL_main(argc C.int, argv **C.char) C.int {\ndir := "/storage/emulated/0/Download/noxrpg"\n_ = os.Chdir(dir); _ = os.Setenv("NOX_DATA", dir); _ = os.Setenv("NOX_DATA_DIR", dir); _ = os.Setenv("HOME", dir); _ = os.Setenv("XDG_CONFIG_HOME", dir); _ = os.Setenv("ALSOFT_DRIVERS", "opensl"); _ = os.Setenv("ALSOFT_LOGLEVEL", "3"); _ = os.Setenv("GODEBUG", "asyncpreemptoff=1,cgocheck=0"); _ = os.Setenv("GOMEMLIMIT", "180MiB")\ndebug.SetGCPercent(20); debug.SetMaxStack(64 * 1024 * 1024); debug.SetTraceback("all")\nif f, err := os.Create(dir + "/engine_log.txt"); err == nil { syscall.Dup2(int(f.Fd()), 1); syscall.Dup2(int(f.Fd()), 2); os.Stdout = f; os.Stderr = f }\nargs := make([]string, int(argc)); ptr := (*[1<<16]*C.char)(unsafe.Pointer(argv))[:argc:argc]\nfor i, s := range ptr { args[i] = C.GoString(s) }\nfmt.Println("BOOT ARGS:", args)\nos.Args = args\ndone := make(chan int, 1)\ngo func() {\nruntime.LockOSThread()\nif err := opennox.RunArgs(args); err != nil { fmt.Println("ERR:", err); done <- 1; return }\ndone <- 0\n}()\nreturn C.int(<-done)\n}\nfunc main() {}\n' "$MOD" > cmd/android_nox/main.go
+          cat << 'CEOF' > cmd/android_nox/crash.h
+          #include <signal.h>
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <unistd.h>
+          #include <execinfo.h>
+          static void _nox_sig(int sig) {
+            void *arr[32];
+            int n = backtrace(arr, 32);
+            dprintf(2, "\n=== NATIVE CRASH SIGNAL %d ===\n", sig);
+            backtrace_symbols_fd(arr, n, 2);
+            _exit(128 + sig);
+          }
+          static void _nox_install_sig(void) {
+            signal(SIGSEGV, _nox_sig);
+            signal(SIGABRT, _nox_sig);
+            signal(SIGBUS, _nox_sig);
+          }
+          CEOF
+          printf 'package main\n/*\n#include <stdlib.h>\n#include "crash.h"\n*/\nimport "C"\nimport ("fmt";"os";"runtime";"runtime/debug";"syscall";"unsafe";opennox "%s")\n//export SDL_main\nfunc SDL_main(argc C.int, argv **C.char) C.int {\ndir := "/storage/emulated/0/Download/noxrpg"\n_ = os.Chdir(dir); _ = os.Setenv("NOX_DATA", dir); _ = os.Setenv("NOX_DATA_DIR", dir); _ = os.Setenv("HOME", dir); _ = os.Setenv("XDG_CONFIG_HOME", dir); _ = os.Setenv("ALSOFT_DRIVERS", "opensl"); _ = os.Setenv("ALSOFT_CONF", dir + "/alsoft.conf"); _ = os.Setenv("GODEBUG", "asyncpreemptoff=1,cgocheck=0"); _ = os.Setenv("GOMEMLIMIT", "180MiB")\n_ = os.WriteFile(dir + "/alsoft.conf", []byte("drivers = opensl\nfrequency = 44100\nperiod_size = 1024\nperiods = 4\n"), 0644)\ndebug.SetGCPercent(20); debug.SetMaxStack(64 * 1024 * 1024); debug.SetTraceback("all")\nif f, err := os.Create(dir + "/engine_log.txt"); err == nil { syscall.Dup2(int(f.Fd()), 1); syscall.Dup2(int(f.Fd()), 2); os.Stdout = f; os.Stderr = f }\nC._nox_install_sig()\nargs := make([]string, int(argc)); ptr := (*[1<<16]*C.char)(unsafe.Pointer(argv))[:argc:argc]\nfor i, s := range ptr { args[i] = C.GoString(s) }\nfmt.Println("BOOT ARGS:", args)\nos.Args = args\ndone := make(chan int, 1)\ngo func() {\nruntime.LockOSThread()\nif err := opennox.RunArgs(args); err != nil { fmt.Println("ERR:", err); done <- 1; return }\ndone <- 0\n}()\nreturn C.int(<-done)\n}\nfunc main() {}\n' "$MOD" > cmd/android_nox/main.go
           export PKG_CONFIG_PATH="${ROOT}/native-deps/pkgconfig"
           export CGO_CFLAGS_ALLOW=".*"
           export CGO_LDFLAGS_ALLOW=".*"

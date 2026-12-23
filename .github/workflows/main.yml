@@ -29,6 +29,7 @@ jobs:
           GH="https://github.com"
           git clone --depth 1 --branch release-2.30.0 "${GH}/libsdl-org/SDL.git" SDL2
           sed -i 's/SDL_GL_CreateContext(SDL_Window \*window)/SDL_GL_CreateContext_Real(SDL_Window *window); SDL_GLContext SDL_GL_CreateContext(SDL_Window *window) { SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0); return SDL_GL_CreateContext_Real(window); } SDL_GLContext SDL_GL_CreateContext_Real(SDL_Window *window)/g' SDL2/src/video/SDL_video.c
+          sed -i 's/if (Android_Window) {/if (Android_Window) { Android_DestroyWindow(_this, Android_Window); } if (0) {/g' SDL2/src/video/android/SDL_androidvideo.c
           cp -r SDL2/android-project/app/src/main/java/org/libsdl/app/*.java app/src/main/java/org/libsdl/app/
           "$CMAKE" -S SDL2 -B b-sdl -G Ninja -DCMAKE_MAKE_PROGRAM="$NINJA" -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24 -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF
           "$CMAKE" --build b-sdl -j2 && find b-sdl -name "libSDL2.so" -exec cp {} app/src/main/jniLibs/armeabi-v7a/ \;

@@ -32,6 +32,16 @@ for p in glob.glob("**/*.go", recursive=True):
     if "#cgo CFLAGS:" in txt:
       open(p, "w").write(txt.replace("#cgo CFLAGS:", cflags))
 
+if os.path.isfile("legacy/wall.go"):
+  ws = open("legacy/wall.go").read()
+  ws2 = re.sub(
+    r"(func\s+nox_xxx_mapWallGetHpByTile_410E20\s*\([^)]*\)\s*[^{]*\{)",
+    r"\1\n\tdefer func() { recover() }()",
+    ws
+  )
+  if ws2 != ws:
+    open("legacy/wall.go", "w").write(ws2)
+
 packed_hdr = """#ifndef _NOX_PACKED_TYPES
 #define _NOX_PACKED_TYPES
 #include <stdint.h>

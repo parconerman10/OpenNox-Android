@@ -19,11 +19,14 @@ for p in glob.glob("**/*", recursive=True):
 for p in glob.glob("vendor/**/sdl/system_android.go", recursive=True):
   open(p, "w").write("package sdl\nfunc AndroidRequestPermission(p string) bool { return true }\n")
 for p in glob.glob("vendor/**/go-gl/gl/**/procaddr.go", recursive=True):
-  open(p, "w").write(open(p).read().replace("return fmt.Errorf", "// ignore: _ = fmt.Errorf"))
+  txt = open(p).read().replace("return fmt.Errorf", "// ignore: _ = fmt.Errorf")
+  open(p, "w").write(txt)
 cflags = "#cgo CFLAGS: -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O1 "
 for p in glob.glob("**/*.go", recursive=True):
-  if os.path.isfile(p) and "#cgo CFLAGS:" in (s := open(p).read()):
-    open(p, "w").write(s.replace("#cgo CFLAGS:", cflags))
+  if os.path.isfile(p):
+    txt = open(p).read()
+    if "#cgo CFLAGS:" in txt:
+      open(p, "w").write(txt.replace("#cgo CFLAGS:", cflags))
 for p in glob.glob("legacy/*.c"):
   s = open(p).read()
   if "sub_4A75C0" in s or "uint64_t*" in s:

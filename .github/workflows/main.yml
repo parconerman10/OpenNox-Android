@@ -169,10 +169,10 @@ jobs:
             -DCMAKE_MAKE_PROGRAM="$NINJA" \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24 \
+            -DCMAKE_PREFIX_PATH="${ROOT}/b-sdl" \
+            -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH \
             -DLIBTYPE=SHARED -DALSOFT_UTILS=OFF -DALSOFT_EXAMPLES=OFF -DALSOFT_TESTS=OFF \
-            -DALSOFT_BACKEND_SDL2=ON -DALSOFT_REQUIRE_SDL2=ON \
-            -DSDL2_INCLUDE_DIR="${ROOT}/SDL2/include" \
-            -DSDL2_LIBRARY="${ROOT}/app/src/main/jniLibs/armeabi-v7a/libSDL2.so"
+            -DALSOFT_BACKEND_SDL2=ON -DALSOFT_REQUIRE_SDL2=ON
           "$CMAKE" --build b-al -j2
           find b-al -name "libopenal.so" -exec cp {} app/src/main/jniLibs/armeabi-v7a/ \;
           printf "prefix=${ROOT}/SDL2\nlibdir=${ROOT}/app/src/main/jniLibs/armeabi-v7a\nincludedir=${ROOT}/SDL2/include\nName: sdl2\nDescription: SDL2\nVersion: 2.30.0\nLibs: -L\${libdir} -lSDL2\nCflags: -I\${includedir}\n" > native-deps/pkgconfig/sdl2.pc

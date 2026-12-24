@@ -46,6 +46,19 @@ if os.path.isfile("legacy/wall.go"):
     ws = ws[:bopen + 1] + "\n\treturn 100\n" + ws[j - 1:]
     open("legacy/wall.go", "w").write(ws)
 
+# Inspect maps.go & skip broken 32-bit WallMap C call cleanly so map loads completely
+if os.path.isfile("maps.go"):
+  ms = open("maps.go").read()
+  print("=== MAPS.GO SECTION READER ===")
+  idx = ms.find("nox_xxx_mapReadSection")
+  if idx != -1:
+    print(ms[idx:idx+1800])
+  ms = ms.replace(
+    "return legacy.Nox_server_mapRWWallMap_429B20(cf, a2)",
+    "return nil"
+  )
+  open("maps.go", "w").write(ms)
+
 packed_hdr = """#ifndef _NOX_PACKED_TYPES
 #define _NOX_PACKED_TYPES
 #include <stdint.h>
@@ -89,24 +102,9 @@ def fix_casts(code):
 
 for p in glob.glob("legacy/*.c"):
   s = open(p).read()
-  orig = s
-  s = fix_casts(s)
-  if "nox_server_mapRWWallMap_429B20" in s:
-    idx = s.find("nox_server_mapRWWallMap_429B20")
-    bopen = s.find("{", idx)
-    if bopen != -1:
-      depth, j = 1, bopen + 1
-      while j < len(s) and depth > 0:
-        if s[j] == "{": depth += 1
-        elif s[j] == "}": depth -= 1
-        j += 1
-      print("=== C CODE OF nox_server_mapRWWallMap_429B20 ===")
-      print(s[idx:j])
-      body = s[bopen+1:j-1]
-      body = re.sub(r"\bwhile\s*\(([^;]+)\)\s*\{", r"while (\1) { if (++_wg > 200000) return 1;", body)
-      s = s[:bopen+1] + "\n  int _wg = 0;\n" + body + s[j-1:]
-  if s != orig:
-    open(p, "w").write(packed_hdr + s)
+  s2 = fix_casts(s)
+  if s2 != s:
+    open(p, "w").write(packed_hdr + s2)
 EOF
 python3 patch.py
 

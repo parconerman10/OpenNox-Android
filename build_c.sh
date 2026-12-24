@@ -32,16 +32,6 @@ for p in glob.glob("**/*.go", recursive=True):
     if "#cgo CFLAGS:" in txt:
       open(p, "w").write(txt.replace("#cgo CFLAGS:", cflags))
 
-# Inspect where nox_server_mapRWWallMap_429B20 and nox_xxx_mapWallGetHpByTile_410E20 are defined
-for p in glob.glob("**/*", recursive=True):
-  if os.path.isfile(p) and p.endswith((".go", ".c", ".h")) and not p.startswith("vendor/"):
-    txt = open(p).read()
-    for sym in ("nox_server_mapRWWallMap_429B20", "nox_xxx_mapWallGetHpByTile_410E20"):
-      if sym in txt:
-        idx = txt.find(sym)
-        print(f"=== FOUND {sym} IN {p} ===")
-        print(txt[max(0, idx-150):idx+600])
-
 # Fix nil dereference in legacy/wall.go
 if os.path.isfile("legacy/wall.go"):
   ws = open("legacy/wall.go").read()
@@ -99,21 +89,22 @@ def fix_casts(code):
 
 for p in glob.glob("legacy/*.c"):
   s = open(p).read()
-  s2 = fix_casts(s)
-  if "nox_server_mapRWWallMap_429B20" in s2:
-    idx = s2.find("nox_server_mapRWWallMap_429B20")
-    bopen = s2.find("{", idx)
+  orig = s
+  s = fix_casts(s)
+  if "nox_server_mapRWWallMap_429B20" in s:
+    idx = s.find("nox_server_mapRWWallMap_429B20")
+    bopen = s.find("{", idx)
     if bopen != -1:
       depth, j = 1, bopen + 1
-      while j < len(s2) and depth > 0:
-        if s2[j] == "{": depth += 1
-        elif s2[j] == "}": depth -= 1
+      while j < len(s) and depth > 0:
+        if s[j] == "{": depth += 1
+        elif s[j] == "}": depth -= 1
         j += 1
-      body = s2[bopen+1:j-1]
-      body = re.sub(r"\b(while|for|do)\b", r"if (++_wg > 20000) return 1; \1", body)
-      s2 = s2[:bopen+1] + "\n  int _wg = 0;\n" + body + s2[j-1:]
-  if s2 != s:
-    open(p, "w").write(packed_hdr + s2)
+      body = s[bopen+1:j-1]
+      body = re.sub(r"\b(while|for|do)\b\s*([({])", r"if (++_wg > 20000) return 1; \1\2", body)
+      s = s[:bopen+1] + "\n  int _wg = 0;\n" + body + s[j-1:]
+  if s != orig:
+    open(p, "w").write(packed_hdr + s)
 EOF
 python3 patch.py
 

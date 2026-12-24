@@ -412,13 +412,136 @@ jobs:
           export PKG_CONFIG_PATH="${ROOT}/native-deps/pkgconfig"
           export CGO_CFLAGS_ALLOW=".*"
           export CGO_LDFLAGS_ALLOW=".*"
+            git clone --depth 1 "${GH}/noxworld-dev/opennox.git" opennox && cd opennox/src && go mod vendor
+          find vendor -path "*/sdl/system_android.go" -exec sh -c 'printf "package sdl\nfunc AndroidRequestPermission(p string) bool { return true }\n" > "$1"' _ {} \;
+          find vendor -path "*/go-gl/gl/*" -name "procaddr.go" -exec sed -i 's/return fmt.Errorf/\/\/ ignore: _ = fmt.Errorf/g' {} \;
+          find . -type f -name "*.go" -exec sed -i 's/#cgo CFLAGS:/#cgo CFLAGS: -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O1 /g' {} \;
+          python3 -c '
+          import glob, os, re
+          hdr = "#version 300 es\nprecision highp float;\nprecision highp int;"
+          for p in glob.glob("**/*", recursive=True):
+            if os.path.isfile(p) and p.endswith((".go", ".glsl", ".vert", ".frag")):
+              s = open(p).read()
+              orig = s
+              if "#version 150" in s:
+                s = re.sub(r"\bout\s+vec4\s+", "layout(location = 0) out vec4 ", re.sub(r"(uniform\s+[^;=]+)\s*=[^;]+;", r"\1;", s.replace("#version 150 core", hdr).replace("#version 150", hdr)))
+              if p in ("server/player.go",) or p.startswith("legacy/cnxz/"):
+                s2 = re.sub(r"\*\(\*uint32\)\(unsafe\.Pointer\(&([a-zA-Z0-9_.]+)\)\)\s*(?<![=!<>])=(?!=)\s*([^\n]+)", r"binary.LittleEndian.PutUint32(\1[:], \2)", s)
+                s2 = re.sub(r"\*\(\*uint16\)\(unsafe\.Pointer\(&([a-zA-Z0-9_.]+)\)\)\s*(?<![=!<>])=(?!=)\s*([^\n]+)", r"binary.LittleEndian.PutUint16(\1[:], \2)", s2)
+                s2 = re.sub(r"\*\(\*uint32\)\(unsafe\.Pointer\(&([a-zA-Z0-9_.]+)\)\)", r"binary.LittleEndian.Uint32(\1[:])", s2)
+                s2 = re.sub(r"\*\(\*uint16\)\(unsafe\.Pointer\(&([a-zA-Z0-9_.]+)\)\)", r"binary.LittleEndian.Uint16(\1[:])", s2)
+                if s2 != s:
+                  if "\"encoding/binary\"" not in s2:
+                    s2 = s2.replace("import (", "import (\n\t\"encoding/binary\"", 1)
+                  s = s2
+              if s != orig:
+                open(p, "w").write(s)
+          for p in glob.glob("legacy/*.c"):
+            s = open(p).read()
+            if "sub_4A75C0" in s or "uint64_t*" in s:
+              s2 = "#include <stdint.h>\ntypedef struct __attribute__((packed)) { uint64_t v; } _nox_u64;\ntypedef struct __attribute__((packed)) { double v; } _nox_f64;\ntypedef struct __attribute__((packed)) { uint32_t v; } _nox_u32;\ntypedef struct __attribute__((packed)) { int32_t v; } _nox_s32;\n" + s
+              s2 = re.sub(r"\*\(\s*(?:uint64_t|int64_t)\s*\*\s*\)\s*\(([^()]+)\)", r"(((_nox_u64*)(\1))->v)", s2)
+              s2 = re.sub(r"\*\(\s*double\s*\*\s*\)\s*\(([^()]+)\)", r"(((_nox_f64*)(\1))->v)", s2)
+              if "sub_4A75C0" in s2:
+                s2 = re.sub(r"\*\(\s*uint32_t\s*\*\s*\)\s*\(([^()]+)\)", r"(((_nox_u32*)(\1))->v)", s2)
+                s2 = re.sub(r"\*\(\s*int32_t\s*\*\s*\)\s*\(([^()]+)\)", r"(((_nox_s32*)(\1))->v)", s2)
+              if s2 != s:
+                open(p, "w").write(s2)
+          '
+             mkdir -p cmd/android_nox
+          python3 -c '
+          import os
+          mod = os.popen("awk \"/^module /{print \\$2; exit}\" go.mod").read().strip()
+          open("cmd/android_nox/crash.h", "w").write("""#define _GNU_SOURCE
+          #include <signal.h>
+          #include <stdio.h>
+          #include <unistd.h>
+          #include <dlfcn.h>
+          #include <ucontext.h>
+          static void _nox_siginfo(int sig, siginfo_t *info, void *uctx) {
+            Dl_info dli;
+            void *addr = info ? info->si_addr : 0;
+            ucontext_t *uc = (ucontext_t *)uctx;
+            void *pc = uc ? (void *)uc->uc_mcontext.arm_pc : 0;
+            dprintf(2, "\\n=== NATIVE CRASH SIGNAL %d at addr=%p pc=%p code=%d ===\\n", sig, addr, pc, info ? info->si_code : 0);
+            if (pc && dladdr(pc, &dli) && dli.dli_sname) {
+              dprintf(2, "PC SYMBOL: %s + 0x%x\\n", dli.dli_sname, (unsigned)((char*)pc - (char*)dli.dli_saddr));
+            }
+            _exit(128 + sig);
+          }
+          static void _nox_install_sig(void) {
+            struct sigaction sa;
+            sa.sa_sigaction = _nox_siginfo;
+            sigemptyset(&sa.sa_mask);
+            sa.sa_flags = SA_SIGINFO;
+            sigaction(SIGSEGV, &sa, NULL);
+            sigaction(SIGABRT, &sa, NULL);
+            sigaction(SIGBUS, &sa, NULL);
+          }
+          """)
+          open("cmd/android_nox/main.go", "w").write(f"""package main
+          /*
+          #include <stdlib.h>
+          #include "crash.h"
+          */
+          import "C"
+          import (
+          \t"fmt"
+          \t"os"
+          \t"path/filepath"
+          \t"runtime/debug"
+          \t"syscall"
+          \t"unsafe"
+          \topennox "{mod}"
+          )
+          //export SDL_main
+          func SDL_main(argc C.int, argv **C.char) C.int {{
+          \tdir := "/storage/emulated/0/Download/noxrpg"
+          \t_ = os.Chdir(dir)
+          \t_ = os.Remove(filepath.Join(dir, "alsoft.conf"))
+          \t_ = os.WriteFile(filepath.Join(dir, "nox.cfg"), []byte("FX_VOLUME = 100\\r\\nDIALOG_VOLUME = 100\\r\\nMUSIC_VOLUME = 100\\r\\n"), 0644)
+          \t_ = os.Setenv("NOX_DATA", dir)
+          \t_ = os.Setenv("NOX_DATA_DIR", dir)
+          \t_ = os.Setenv("HOME", dir)
+          \t_ = os.Setenv("XDG_CONFIG_HOME", dir)
+          \t_ = os.Setenv("ALSOFT_DRIVERS", "sdl2")
+          \t_ = os.Setenv("GODEBUG", "asyncpreemptoff=1,cgocheck=0")
+          \t_ = os.Setenv("GOMEMLIMIT", "180MiB")
+          \tdebug.SetGCPercent(20)
+          \tdebug.SetTraceback("all")
+          \tif f, err := os.Create(dir + "/engine_log.txt"); err == nil {{
+          \t\tsyscall.Dup2(int(f.Fd()), 1)
+          \t\tsyscall.Dup2(int(f.Fd()), 2)
+          \t\tos.Stdout = f
+          \t\tos.Stderr = f
+          \t}}
+          \tC._nox_install_sig()
+          \targs := make([]string, int(argc))
+          \tptr := (*[1 << 16]*C.char)(unsafe.Pointer(argv))[:argc:argc]
+          \tfor i, s := range ptr {{
+          \t\targs[i] = C.GoString(s)
+          \t}}
+          \tfmt.Println("BOOT ARGS:", args)
+          \tos.Args = args
+          \tif err := opennox.RunArgs(args); err != nil {{
+          \t\tfmt.Println("ERR:", err)
+          \t\treturn 1
+          \t}}
+          \treturn 0
+          }}
+          func main() {{}}
+          """)
+          '
+          export PKG_CONFIG_PATH="${ROOT}/native-deps/pkgconfig"
+          export CGO_CFLAGS_ALLOW=".*"
+          export CGO_LDFLAGS_ALLOW=".*"
           export CGO_ENABLED=1 GOOS=android GOARCH=arm GOARM=7
           export CC="$TC/armv7a-linux-androideabi24-clang"
           export CXX="$TC/armv7a-linux-androideabi24-clang++"
           export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O1 -D_FORTIFY_SOURCE=0 -Wno-everything"
           export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
           go build -mod=vendor -buildmode=c-shared \
-            -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox          
+            -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox     
       - name: Build & Upload APK
         run: |
           mkdir -p app/src/main/res/values app/src/main/res/values-v28 app/src/main/java/com/opennox/android apk_out

@@ -34,34 +34,21 @@ for p in glob.glob("**/*.go", recursive=True):
 
 if os.path.isfile("legacy/wall.go"):
   ws = open("legacy/wall.go").read()
+  print("=== WALL.GO LINES 95-130 ===")
+  for idx, ln in enumerate(ws.splitlines()[94:130], 95):
+    print(f"{idx}: {ln}")
   ws = re.sub(
-    r"(func\s+[^{]+\{)",
+    r"(func\s+nox_xxx_mapWallGetHpByTile_410E20\s*\([^)]*\)\s*[^{]*\{)",
     r"\1\n\tdefer func() { recover() }()",
     ws
   )
   open("legacy/wall.go", "w").write(ws)
 
-if os.path.isfile("legacy/maps.go"):
-  ms = open("legacy/maps.go").read()
-  ms = ms.replace(
-    "func Nox_server_mapRWWallMap_429B20(",
-    "func Nox_server_mapRWWallMap_429B20_orig("
-  )
-  ms += """
-func Nox_server_mapRWWallMap_429B20(a1, a2 unsafe.Pointer) int {
-	println(">>> ENTER WallMap")
-	defer func() {
-		if r := recover(); r != nil {
-			println(">>> PANIC IN WallMap:", r)
-		}
-		println(">>> EXIT WallMap")
-	}()
-	return Nox_server_mapRWWallMap_429B20_orig(a1, a2)
-}
-"""
-  if '"unsafe"' not in ms:
-    ms = ms.replace("import (", 'import (\n\t"unsafe"', 1)
-  open("legacy/maps.go", "w").write(ms)
+if os.path.isfile("maps.go"):
+  ms = open("maps.go").read()
+  print("=== MAPS.GO LINES 200-260 ===")
+  for idx, ln in enumerate(ms.splitlines()[199:260], 200):
+    print(f"{idx}: {ln}")
 
 packed_hdr = """#ifndef _NOX_PACKED_TYPES
 #define _NOX_PACKED_TYPES

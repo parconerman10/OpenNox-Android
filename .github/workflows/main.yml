@@ -179,30 +179,28 @@ jobs:
           printf "prefix=${ROOT}/SDL2\nlibdir=${ROOT}/app/src/main/jniLibs/armeabi-v7a\nincludedir=${ROOT}/SDL2/include\nName: sdl2\nDescription: SDL2\nVersion: 2.30.0\nLibs: -L\${libdir} -lSDL2\nCflags: -I\${includedir}\n" > native-deps/pkgconfig/sdl2.pc
           printf "prefix=${INC}\nlibdir=${INC}\nincludedir=${INC}\nName: gl\nDescription: GL\nVersion: 2.0\nLibs: -lGLESv3 -lGLESv2 -lEGL\nCflags: -I${ROOT}/native-deps/include -I\${includedir}\n" > native-deps/pkgconfig/gl.pc
           printf "prefix=${ROOT}/openal-soft\nlibdir=${ROOT}/app/src/main/jniLibs/armeabi-v7a\nincludedir=${ROOT}/openal-soft/include\nName: OpenAL\nDescription: OpenAL\nVersion: 1.23.1\nLibs: -L\${libdir} -lopenal\nCflags: -I\${includedir} -I\${includedir}/AL\n" > native-deps/pkgconfig/openal.pc
-          git clone --depth 1 "${GH}/noxworld-dev/opennox.git" opennox && cd opennox/src && go mod vendor
+           git clone --depth 1 "${GH}/noxworld-dev/opennox.git" opennox && cd opennox/src && go mod vendor
           find vendor -path "*/sdl/system_android.go" -exec sh -c 'printf "package sdl\nfunc AndroidRequestPermission(p string) bool { return true }\n" > "$1"' _ {} \;
           find vendor -path "*/go-gl/gl/*" -name "procaddr.go" -exec sed -i 's/return fmt.Errorf/\/\/ ignore: _ = fmt.Errorf/g' {} \;
-          find . -type f -name "*.go" -exec sed -i 's/#cgo CFLAGS:/#cgo CFLAGS: -march=armv7-a -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -O1 /g' {} \;
+          find . -type f -name "*.go" -exec sed -i 's/#cgo CFLAGS:/#cgo CFLAGS: -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O1 /g' {} \;
           python3 -c '
           import glob, os, re
           hdr = "#version 300 es\nprecision highp float;\nprecision highp int;"
           for p in glob.glob("**/*", recursive=True):
             if os.path.isfile(p) and p.endswith((".go", ".glsl", ".vert", ".frag")):
               s = open(p).read()
+              orig = s
               if "#version 150" in s:
                 s = re.sub(r"\bout\s+vec4\s+", "layout(location = 0) out vec4 ", re.sub(r"(uniform\s+[^;=]+)\s*=[^;]+;", r"\1;", s.replace("#version 150 core", hdr).replace("#version 150", hdr)))
+              if p.endswith(".go") and not p.startswith("vendor/") and "unsafe.Pointer" in s:
+                s2 = re.sub(r"\*\(\*uint32\)\(unsafe\.Pointer\(&([^)]+)\)\)", r"binary.LittleEndian.Uint32(\1[:])", s)
+                s2 = re.sub(r"\*\(\*uint16\)\(unsafe\.Pointer\(&([^)]+)\)\)", r"binary.LittleEndian.Uint16(\1[:])", s2)
+                if s2 != s:
+                  if "\"encoding/binary\"" not in s2:
+                    s2 = s2.replace("import (", "import (\n\t\"encoding/binary\"", 1)
+                  s = s2
+              if s != orig:
                 open(p, "w").write(s)
-          for p in glob.glob("*.go") + glob.glob("legacy/*.go") + glob.glob("legacy/cnxz/*.go"):
-            s = open(p).read()
-            if "playMovieFile:" in s:
-              s = s.replace("playMovieFile:", "skipMovieFile:")
-              s = re.sub(r"(func\s+[^{]*playMovieFile[^{]*\{)", r"\1\n\treturn", s)
-              open(p, "w").write(s)
-            if "unsafe.Pointer" in s and "encoding/binary" not in s and "legacy/cnxz" in p:
-              s = s.replace("import (", "import (\n\t\"encoding/binary\"")
-              s = re.sub(r"\*\(\*uint32\)\(unsafe\.Pointer\(&([^)]+)\)\)", r"binary.LittleEndian.Uint32(\1[:])", s)
-              s = re.sub(r"\*\(\*uint16\)\(unsafe\.Pointer\(&([^)]+)\)\)", r"binary.LittleEndian.Uint16(\1[:])", s)
-              open(p, "w").write(s)
           '
           mkdir -p cmd/android_nox
           python3 -c '
@@ -291,10 +289,10 @@ jobs:
           export CGO_ENABLED=1 GOOS=android GOARCH=arm GOARM=7
           export CC="$TC/armv7a-linux-androideabi24-clang"
           export CXX="$TC/armv7a-linux-androideabi24-clang++"
-          export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -march=armv7-a -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -O1 -D_FORTIFY_SOURCE=0 -Wno-everything"
+          export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O1 -D_FORTIFY_SOURCE=0 -Wno-everything"
           export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
           go build -mod=vendor -buildmode=c-shared \
-            -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox         
+            -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox        
       - name: Build & Upload APK
         run: |
           mkdir -p app/src/main/res/values app/src/main/res/values-v28 app/src/main/java/com/opennox/android apk_out

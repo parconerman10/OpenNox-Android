@@ -41,19 +41,14 @@ typedef struct __attribute__((packed)) { int32_t v; } _s32;
 typedef struct __attribute__((packed)) { uint16_t v; } _u16;
 typedef struct __attribute__((packed)) { int16_t v; } _s16;
 """
-
 type_map = {
   "uint64_t": "_u64", "int64_t": "_u64", "double": "_f64", "float": "_f32",
-  "uint32_t": "_u32", "int32_t": "_s32",
-  "uint16_t": "_u16", "int16_t": "_s16",
+  "uint32_t": "_u32", "int32_t": "_s32", "uint16_t": "_u16", "int16_t": "_s16",
 }
-
 pat = re.compile(r"\*\(\s*(uint64_t|int64_t|double|float|uint32_t|int32_t|uint16_t|int16_t)\s*\*\s*\)\s*\(")
 
 def fix_casts(code):
-  out = []
-  i = 0
-  n = len(code)
+  out, i, n = [], 0, len(code)
   while i < n:
     m = pat.search(code, i)
     if not m:
@@ -61,13 +56,10 @@ def fix_casts(code):
       break
     out.append(code[i:m.start()])
     tname = type_map[m.group(1)]
-    j = m.end()
-    depth = 1
+    j, depth = m.end(), 1
     while j < n and depth > 0:
-      if code[j] == '(':
-        depth += 1
-      elif code[j] == ')':
-        depth -= 1
+      if code[j] == '(': depth += 1
+      elif code[j] == ')': depth -= 1
       j += 1
     inner = fix_casts(code[m.end():j-1])
     out.append(f"((({tname}*)({inner}))->v)")
@@ -79,6 +71,67 @@ for p in glob.glob("legacy/*.c"):
   s2 = fix_casts(s)
   if s2 != s:
     open(p, "w").write(packed_hdr + s2)
+
+go_pat = re.compile(r"\*\(\*(uint32|int32|uint16|int16|uint64|int64|float32|float64)\)\(unsafe\.Pointer\(")
+def fix_go_casts(code):
+  out, i, n = [], 0, len(code)
+  while i < n:
+    m = go_pat.search(code, i)
+    if not m:
+      out.append(code[i:])
+      break
+    out.append(code[i:m.start()])
+    gtype = m.group(1)
+    j, depth = m.end(), 2
+    while j < n and depth > 0:
+      if code[j] == '(': depth += 1
+      elif code[j] == ')': depth -= 1
+      j += 1
+    inner = fix_go_casts(code[m.end():j-2])
+    rest = code[j:]
+    am = re.match(r"^\s*(?<![=!<>])=(?!=)\s*([^\n]+)", rest)
+    if am:
+      rhs = fix_go_casts(am.group(1))
+      out.append(f"_noxSet_{gtype}(unsafe.Pointer({inner}), {rhs})")
+      i = j + am.end()
+    else:
+      out.append(f"_noxGet_{gtype}(unsafe.Pointer({inner}))")
+      i = j
+  return "".join(out)
+
+helpers = """
+func _noxGet_uint32(p unsafe.Pointer) uint32 { b := (*[4]byte)(p); return uint32(b[0])|uint32(b[1])<<8|uint32(b[2])<<16|uint32(b[3])<<24 }
+func _noxSet_uint32(p unsafe.Pointer, v uint32) { b := (*[4]byte)(p); b[0]=byte(v); b[1]=byte(v>>8); b[2]=byte(v>>16); b[3]=byte(v>>24) }
+func _noxGet_int32(p unsafe.Pointer) int32 { return int32(_noxGet_uint32(p)) }
+func _noxSet_int32(p unsafe.Pointer, v int32) { _noxSet_uint32(p, uint32(v)) }
+func _noxGet_uint16(p unsafe.Pointer) uint16 { b := (*[2]byte)(p); return uint16(b[0])|uint16(b[1])<<8 }
+func _noxSet_uint16(p unsafe.Pointer, v uint16) { b := (*[2]byte)(p); b[0]=byte(v); b[1]=byte(v>>8) }
+func _noxGet_int16(p unsafe.Pointer) int16 { return int16(_noxGet_uint16(p)) }
+func _noxSet_int16(p unsafe.Pointer, v int16) { _noxSet_uint16(p, uint16(v)) }
+func _noxGet_uint64(p unsafe.Pointer) uint64 { b := (*[8]byte)(p); return uint64(_noxGet_uint32(unsafe.Pointer(&b[0])))|uint64(_noxGet_uint32(unsafe.Pointer(&b[4])))<<32 }
+func _noxSet_uint64(p unsafe.Pointer, v uint64) { b := (*[8]byte)(p); _noxSet_uint32(unsafe.Pointer(&b[0]), uint32(v)); _noxSet_uint32(unsafe.Pointer(&b[4]), uint32(v>>32)) }
+func _noxGet_int64(p unsafe.Pointer) int64 { return int64(_noxGet_uint64(p)) }
+func _noxSet_int64(p unsafe.Pointer, v int64) { _noxSet_uint64(p, uint64(v)) }
+func _noxGet_float32(p unsafe.Pointer) float32 { v := _noxGet_uint32(p); return *(*float32)(unsafe.Pointer(&v)) }
+func _noxSet_float32(p unsafe.Pointer, v float32) { _noxSet_uint32(p, *(*uint32)(unsafe.Pointer(&v))) }
+func _noxGet_float64(p unsafe.Pointer) float64 { v := _noxGet_uint64(p); return *(*float64)(unsafe.Pointer(&v)) }
+func _noxSet_float64(p unsafe.Pointer, v float64) { _noxSet_uint64(p, *(*uint64)(unsafe.Pointer(&v))) }
+"""
+
+patched_pkgs = set()
+for p in sorted(glob.glob("**/*.go", recursive=True)):
+  if p.startswith("vendor/") or not os.path.isfile(p):
+    continue
+  s = open(p).read()
+  if "unsafe.Pointer(" in s:
+    s2 = fix_go_casts(s)
+    if s2 != s:
+      pkg_dir = os.path.dirname(p) or "."
+      if pkg_dir not in patched_pkgs:
+        patched_pkgs.add(pkg_dir)
+        pkg_name = re.search(r"^package\s+(\w+)", s, re.M).group(1)
+        open(os.path.join(pkg_dir, "nox_align_fix.go"), "w").write(f'package {pkg_name}\nimport "unsafe"\n{helpers}')
+      open(p, "w").write(s2)
 EOF
 python3 patch.py
 
@@ -177,3 +230,4 @@ export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT
 export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
 go build -mod=vendor -buildmode=c-shared \
   -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
+

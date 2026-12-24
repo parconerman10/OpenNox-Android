@@ -32,27 +32,26 @@ for p in glob.glob("**/*.go", recursive=True):
     if "#cgo CFLAGS:" in txt:
       open(p, "w").write(txt.replace("#cgo CFLAGS:", cflags))
 
-if os.path.isfile("legacy/wall.go"):
-  lines = open("legacy/wall.go").read().splitlines()
-  out = []
-  i = 0
-  while i < len(lines):
-    ln = lines[i]
-    if "nox_xxx_mapWallGetHpByTile_410E20" in ln and ln.startswith("func "):
-      print("FOUND WALL FUNC:", ln)
-      out.append(ln)
-      if "," in ln.split(")")[-1]:
-        out.append("\treturn 100, true")
-      else:
-        out.append("\treturn 100")
-      i += 1
-      while i < len(lines) and lines[i] != "}":
-        i += 1
-      out.append("}")
-    else:
-      out.append(ln)
-    i += 1
-  open("legacy/wall.go", "w").write("\n".join(out) + "\n")
+for p in glob.glob("**/*.go", recursive=True):
+  if p.startswith("vendor/") or not os.path.isfile(p):
+    continue
+  ws = open(p).read()
+  if "nox_xxx_mapWallGetHpByTile_410E20" in ws:
+    idx = ws.find("nox_xxx_mapWallGetHpByTile_410E20")
+    fn_start = ws.rfind("func ", 0, idx)
+    if fn_start != -1:
+      brace_open = ws.find("{", idx)
+      sig = ws[fn_start:brace_open]
+      print("PATCHED WALL FUNC IN", p, ":", sig.strip())
+      depth, j = 1, brace_open + 1
+      while j < len(ws) and depth > 0:
+        if ws[j] == "{": depth += 1
+        elif ws[j] == "}": depth -= 1
+        j += 1
+      ret_part = sig.split(")")[-1]
+      body = "\n\treturn 100, true\n" if "," in ret_part else "\n\treturn 100\n"
+      ws = ws[:brace_open + 1] + body + ws[j - 1:]
+      open(p, "w").write(ws)
 
 packed_hdr = """#ifndef _NOX_PACKED_TYPES
 #define _NOX_PACKED_TYPES
@@ -215,4 +214,3 @@ export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT
 export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
 go build -mod=vendor -buildmode=c-shared \
   -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
-

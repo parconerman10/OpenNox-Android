@@ -34,17 +34,12 @@ for p in glob.glob("**/*.go", recursive=True):
 
 if os.path.isfile("legacy/wall.go"):
   ws = open("legacy/wall.go").read()
-  lines = ws.splitlines()
-  for idx, ln in enumerate(lines):
-    if "func nox_xxx_mapWallGetHpByTile_410E20" in ln:
-      for k in range(idx + 1, min(idx + 15, len(lines))):
-        m = re.match(r"^(\s*)([a-zA-Z0-9_]+)\s*:=\s*(.+)$", lines[k])
-        if m and ("Tile" in m.group(3) or "Wall" in m.group(3) or "sub_" in m.group(3)):
-          ind, var = m.group(1), m.group(2)
-          lines.insert(k + 1, f"{ind}if {var} == nil {{ return 100 }}")
-          break
-      break
-  open("legacy/wall.go", "w").write("\n".join(lines) + "\n")
+  ws2 = re.sub(
+    r"func\s+nox_xxx_mapWallGetHpByTile_410E20\s*\(([^)]*)\)\s*([a-zA-Z0-9_]+)\s*\{",
+    r"func nox_xxx_mapWallGetHpByTile_410E20(\1) (res \2) {\n\tdefer func() { if recover() != nil { res = 100 } }()",
+    ws
+  )
+  open("legacy/wall.go", "w").write(ws2)
 
 packed_hdr = """#ifndef _NOX_PACKED_TYPES
 #define _NOX_PACKED_TYPES
@@ -190,4 +185,5 @@ export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT
 export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
 go build -mod=vendor -buildmode=c-shared \
   -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
+
 

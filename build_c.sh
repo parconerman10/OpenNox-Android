@@ -73,10 +73,9 @@ def fix_casts(code):
     i = j
   return "".join(out)
 
-for p in glob.glob("legacy/*.c") + glob.glob("legacy/*.h"):
+for p in glob.glob("legacy/*.c"):
   s = open(p).read()
   s2 = fix_casts(s)
-  s2 = re.sub(r"\bstruct\s+([a-zA-Z0-9_]+)\s*\{", r"struct __attribute__((packed)) \1 {", s2)
   if s2 != s:
     open(p, "w").write(packed_hdr + s2)
 EOF

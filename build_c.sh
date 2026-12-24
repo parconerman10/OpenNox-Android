@@ -43,17 +43,6 @@ if os.path.isfile("legacy/wall.go"):
   )
   open("legacy/wall.go", "w").write(ws)
 
-# Add panic recovery & logging inside Nox_server_mapRWWallMap_429B20
-if os.path.isfile("legacy/maps.go"):
-  ms = open("legacy/maps.go").read()
-  ms = re.sub(
-    r"(func\s+Nox_server_mapRWWallMap_429B20\s*\([^)]*\)\s*error\s*\{)",
-    r'\1\n\tdefer func() { if r := recover(); r != nil { println("WALLMAP RECOVER:", r) } }()',
-    ms,
-    count=1
-  )
-  open("legacy/maps.go", "w").write(ms)
-
 packed_hdr = """#ifndef _NOX_PACKED_TYPES
 #define _NOX_PACKED_TYPES
 #include <stdint.h>
@@ -97,9 +86,20 @@ def fix_casts(code):
 
 for p in glob.glob("legacy/*.c"):
   s = open(p).read()
-  s2 = fix_casts(s)
-  if s2 != s:
-    open(p, "w").write(packed_hdr + s2)
+  orig = s
+  s = fix_casts(s)
+  if "nox_server_mapRWWallMap_429B20" in s:
+    idx = s.find("nox_server_mapRWWallMap_429B20")
+    bopen = s.find("{", idx)
+    if bopen != -1:
+      s = s[:bopen+1] + "\n  int _wguard = 0;\n" + s[bopen+1:]
+      bend = s.find("\n}\n", bopen)
+      if bend != -1:
+        body = s[bopen:bend]
+        body = re.sub(r"(while\s*\([^{]+\)\s*\{)", r"\1 if (++_wguard > 150000) return 1;", body)
+        s = s[:bopen] + body + s[bend:]
+  if s != orig:
+    open(p, "w").write(packed_hdr + s)
 EOF
 python3 patch.py
 

@@ -203,6 +203,14 @@ jobs:
                   s = s2
               if s != orig:
                 open(p, "w").write(s)
+          for p in glob.glob("legacy/*.c"):
+            s = open(p).read()
+            if "uint64_t*" in s or "int64_t*" in s or "double*" in s:
+              s2 = "typedef struct __attribute__((packed)) { uint64_t v; } _nox_u64;\ntypedef struct __attribute__((packed)) { double v; } _nox_f64;\n" + s
+              s2 = re.sub(r"\*\(\s*(?:uint64_t|int64_t)\s*\*\s*\)\s*\(([^()]+)\)", r"(((_nox_u64*)(\1))->v)", s2)
+              s2 = re.sub(r"\*\(\s*double\s*\*\s*\)\s*\(([^()]+)\)", r"(((_nox_f64*)(\1))->v)", s2)
+              if s2 != s:
+                open(p, "w").write(s2)
           '
           mkdir -p cmd/android_nox
           python3 -c '
@@ -213,12 +221,15 @@ jobs:
           #include <stdio.h>
           #include <unistd.h>
           #include <dlfcn.h>
+          #include <ucontext.h>
           static void _nox_siginfo(int sig, siginfo_t *info, void *uctx) {
             Dl_info dli;
             void *addr = info ? info->si_addr : 0;
-            dprintf(2, "\\n=== NATIVE CRASH SIGNAL %d at addr=%p code=%d ===\\n", sig, addr, info ? info->si_code : 0);
-            if (addr && dladdr(addr, &dli) && dli.dli_sname) {
-              dprintf(2, "SYMBOL: %s (%s)\\n", dli.dli_sname, dli.dli_fname ? dli.dli_fname : "");
+            ucontext_t *uc = (ucontext_t *)uctx;
+            void *pc = uc ? (void *)uc->uc_mcontext.arm_pc : 0;
+            dprintf(2, "\\n=== NATIVE CRASH SIGNAL %d at addr=%p pc=%p code=%d ===\\n", sig, addr, pc, info ? info->si_code : 0);
+            if (pc && dladdr(pc, &dli) && dli.dli_sname) {
+              dprintf(2, "PC SYMBOL: %s + 0x%x\\n", dli.dli_sname, (unsigned)((char*)pc - (char*)dli.dli_saddr));
             }
             _exit(128 + sig);
           }
@@ -294,7 +305,7 @@ jobs:
           export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O1 -D_FORTIFY_SOURCE=0 -Wno-everything"
           export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
           go build -mod=vendor -buildmode=c-shared \
-            -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox       
+            -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox      
       - name: Build & Upload APK
         run: |
           mkdir -p app/src/main/res/values app/src/main/res/values-v28 app/src/main/java/com/opennox/android apk_out

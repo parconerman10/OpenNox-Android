@@ -32,16 +32,6 @@ for p in glob.glob("**/*.go", recursive=True):
     if "#cgo CFLAGS:" in txt:
       open(p, "w").write(txt.replace("#cgo CFLAGS:", cflags))
 
-if os.path.isfile("legacy/wall.go"):
-  ws = open("legacy/wall.go").read()
-  m = re.search(r"func\s+nox_xxx_mapWallGetHpByTile_410E20\s*\([^)]*\)\s*[^{]+\{", ws)
-  if m:
-    end_idx = ws.find("\n}\n", m.end())
-    if end_idx != -1:
-      ws = ws[:m.end()] + "\n\treturn 100" + ws[end_idx:]
-      open("legacy/wall.go", "w").write(ws)
-      print("PATCHED nox_xxx_mapWallGetHpByTile_410E20 -> return 100")
-
 packed_hdr = """#ifndef _NOX_PACKED_TYPES
 #define _NOX_PACKED_TYPES
 #include <stdint.h>
@@ -131,9 +121,11 @@ package main
 import "C"
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"syscall"
 	"unsafe"
 	opennox "${MOD}"
@@ -142,6 +134,21 @@ import (
 func SDL_main(argc C.int, argv **C.char) C.int {
 	dir := "/storage/emulated/0/Download/noxrpg"
 	_ = os.Chdir(dir)
+	var paths []string
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && p != dir {
+			paths = append(paths, p)
+		}
+		return nil
+	})
+	for i := len(paths) - 1; i >= 0; i-- {
+		p := paths[i]
+		b := filepath.Base(p)
+		lo := strings.ToLower(b)
+		if b != lo {
+			_ = os.Rename(p, filepath.Join(filepath.Dir(p), lo))
+		}
+	}
 	_ = os.Remove(filepath.Join(dir, "alsoft.conf"))
 	_ = os.WriteFile(filepath.Join(dir, "nox.cfg"), []byte("FX_VOLUME = 100\r\nDIALOG_VOLUME = 100\r\nMUSIC_VOLUME = 100\r\n"), 0644)
 	_ = os.Setenv("NOX_DATA", dir)
@@ -186,4 +193,3 @@ export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT
 export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
 go build -mod=vendor -buildmode=c-shared \
   -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
-

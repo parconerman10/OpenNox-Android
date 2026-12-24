@@ -206,7 +206,7 @@ jobs:
           for p in glob.glob("legacy/*.c"):
             s = open(p).read()
             if "uint64_t*" in s or "int64_t*" in s or "double*" in s:
-              s2 = "typedef struct __attribute__((packed)) { uint64_t v; } _nox_u64;\ntypedef struct __attribute__((packed)) { double v; } _nox_f64;\n" + s
+              s2 = "#include <stdint.h>\ntypedef struct __attribute__((packed)) { uint64_t v; } _nox_u64;\ntypedef struct __attribute__((packed)) { double v; } _nox_f64;\n" + s
               s2 = re.sub(r"\*\(\s*(?:uint64_t|int64_t)\s*\*\s*\)\s*\(([^()]+)\)", r"(((_nox_u64*)(\1))->v)", s2)
               s2 = re.sub(r"\*\(\s*double\s*\*\s*\)\s*\(([^()]+)\)", r"(((_nox_f64*)(\1))->v)", s2)
               if s2 != s:
@@ -305,7 +305,7 @@ jobs:
           export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O1 -D_FORTIFY_SOURCE=0 -Wno-everything"
           export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
           go build -mod=vendor -buildmode=c-shared \
-            -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox      
+            -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox          
       - name: Build & Upload APK
         run: |
           mkdir -p app/src/main/res/values app/src/main/res/values-v28 app/src/main/java/com/opennox/android apk_out

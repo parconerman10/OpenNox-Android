@@ -32,7 +32,9 @@ for p in glob.glob("**/*.go", recursive=True):
     if "#cgo CFLAGS:" in txt:
       open(p, "w").write(txt.replace("#cgo CFLAGS:", cflags))
 
-packed_hdr = """#include <stdint.h>
+packed_hdr = """#ifndef _NOX_PACKED_TYPES
+#define _NOX_PACKED_TYPES
+#include <stdint.h>
 typedef struct __attribute__((packed)) { uint64_t v; } _u64;
 typedef struct __attribute__((packed)) { double v; } _f64;
 typedef struct __attribute__((packed)) { float v; } _f32;
@@ -40,6 +42,7 @@ typedef struct __attribute__((packed)) { uint32_t v; } _u32;
 typedef struct __attribute__((packed)) { int32_t v; } _s32;
 typedef struct __attribute__((packed)) { uint16_t v; } _u16;
 typedef struct __attribute__((packed)) { int16_t v; } _s16;
+#endif
 """
 type_map = {
   "uint64_t": "_u64", "int64_t": "_u64", "unsigned long long": "_u64", "long long": "_u64",
@@ -174,5 +177,4 @@ export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT
 export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
 go build -mod=vendor -buildmode=c-shared \
   -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
-
 

@@ -101,8 +101,7 @@ for p in glob.glob("legacy/*.c"):
         elif s[j] == "}": depth -= 1
         j += 1
       body = s[bopen+1:j-1]
-      body = re.sub(r"\)\s*\{", ") { if (++_wg > 20000) return 1;", body)
-      body = re.sub(r"\bdo\s*\{", "do { if (++_wg > 20000) return 1;", body)
+      body = re.sub(r"\bwhile\s*\(([^;]+)\)\s*\{", r"while (\1) { if (++_wg > 200000) return 1;", body)
       s = s[:bopen+1] + "\n  int _wg = 0;\n" + body + s[j-1:]
   if s != orig:
     open(p, "w").write(packed_hdr + s)

@@ -191,11 +191,19 @@ jobs:
           open("cmd/android_nox/crash.h", "w").write("""#include <signal.h>
           #include <stdio.h>
           #include <unistd.h>
+          #include <sys/prctl.h>
+          #ifndef PR_SET_UNALIGN
+          #define PR_SET_UNALIGN 6
+          #endif
+          #ifndef PR_UNALIGN_NOPRINT
+          #define PR_UNALIGN_NOPRINT 1
+          #endif
           static void _nox_sig(int sig) {
             dprintf(2, "\\n=== NATIVE CRASH SIGNAL %d ===\\n", sig);
             _exit(128 + sig);
           }
           static void _nox_install_sig(void) {
+            prctl(PR_SET_UNALIGN, PR_UNALIGN_NOPRINT, 0, 0, 0);
             signal(SIGSEGV, _nox_sig);
             signal(SIGABRT, _nox_sig);
             signal(SIGBUS, _nox_sig);
@@ -210,7 +218,9 @@ jobs:
           import (
           \t"fmt"
           \t"os"
+          \t"path/filepath"
           \t"runtime/debug"
+          \t"strings"
           \t"syscall"
           \t"unsafe"
           \topennox "{mod}"
@@ -219,6 +229,15 @@ jobs:
           func SDL_main(argc C.int, argv **C.char) C.int {{
           \tdir := "/storage/emulated/0/Download/noxrpg"
           \t_ = os.Chdir(dir)
+          \tif ents, err := os.ReadDir(dir); err == nil {{
+          \t\tfor _, e := range ents {{
+          \t\t\tn := e.Name()
+          \t\t\tlo := strings.ToLower(n)
+          \t\t\tif n != lo {{
+          \t\t\t\t_ = os.Rename(filepath.Join(dir, n), filepath.Join(dir, lo))
+          \t\t\t}}
+          \t\t}}
+          \t}}
           \t_ = os.Setenv("NOX_DATA", dir)
           \t_ = os.Setenv("NOX_DATA_DIR", dir)
           \t_ = os.Setenv("HOME", dir)
@@ -260,7 +279,7 @@ jobs:
           export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -O0 -mno-unaligned-access -D_FORTIFY_SOURCE=0 -Wno-everything"
           export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
           go build -mod=vendor -buildmode=c-shared \
-            -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
+            -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox          
       - name: Build & Upload APK
         run: |
           mkdir -p app/src/main/res/values app/src/main/res/values-v28 app/src/main/java/com/opennox/android apk_out

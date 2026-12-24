@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -e
-git clone --depth 1 "https://github.com" opennox
+GH="https://github.com"
+git clone --depth 1 "${GH}/noxworld-dev/opennox.git" opennox
 cd opennox/src
 go mod vendor
 

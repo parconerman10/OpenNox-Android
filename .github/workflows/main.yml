@@ -292,14 +292,35 @@ jobs:
           git clone --depth 1 "${GH}/noxworld-dev/opennox.git" opennox
           cd opennox/src
           go mod vendor
-          F_SDL=$(find vendor -path "*/sdl/system_android.go")
-          printf 'package sdl\nfunc AndroidRequestPermission(p string) bool { return true }\n' > "$F_SDL"
-          F_GL=$(find vendor -path "*/go-gl/gl/*" -name "procaddr.go")
-          sed -i 's/return fmt.Errorf/\/\/ ignore: _ = fmt.Errorf/g' "$F_GL"
-          find . -type f -name "*.go" -exec sed -i \
-            's/#cgo CFLAGS:/#cgo CFLAGS: -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O1 /g' {} +
-          python3 -c "import glob,os,re; hdr='#version 300 es\nprecision highp float;\nprecision highp int;'; [open(p,'w').write(re.sub(r'\bout\s+vec4\s+','layout(location = 0) out vec4 ',re.sub(r'(uniform\s+[^;=]+)\s*=[^;]+;',r'\1;',s.replace('#version 150 core',hdr).replace('#version 150',hdr)))) for p in glob.glob('**/*',recursive=True) if os.path.isfile(p) and p.endswith(('.go','.glsl','.vert','.frag')) and '#version 150' in (s:=open(p).read())]"
-          python3 -c "import glob,re; [open(p,'w').write('#include <stdint.h>\ntypedef struct __attribute__((packed)){uint64_t v;}_u64;\ntypedef struct __attribute__((packed)){double v;}_f64;\ntypedef struct __attribute__((packed)){uint32_t v;}_u32;\ntypedef struct __attribute__((packed)){int32_t v;}_s32;\n'+re.sub(r'\*\(\s*int32_t\s*\*\s*\)\s*\(([^()]+)\)',r'(((_s32*)(\1))->v)',re.sub(r'\*\(\s*uint32_t\s*\*\s*\)\s*\(([^()]+)\)',r'(((_u32*)(\1))->v)',re.sub(r'\*\(\s*double\s*\*\s*\)\s*\(([^()]+)\)',r'(((_f64*)(\1))->v)',re.sub(r'\*\(\s*(?:uint64_t|int64_t)\s*\*\s*\)\s*\(([^()]+)\)',r'(((_u64*)(\1))->v)',s))))) for p in glob.glob('legacy/*.c') if 'sub_4A75C0' in (s:=open(p).read()) or 'uint64_t*' in s]"
+          printf '%s\n' \
+            'import glob, os, re' \
+            'hdr = "#version 300 es\nprecision highp float;\nprecision highp int;"' \
+            'for p in glob.glob("**/*", recursive=True):' \
+            '  if os.path.isfile(p) and p.endswith((".go", ".glsl", ".vert", ".frag")):' \
+            '    s = open(p).read()' \
+            '    if "#version 150" in s:' \
+            '      s = s.replace("#version 150 core", hdr).replace("#version 150", hdr)' \
+            '      s = re.sub(r"(uniform\s+[^;=]+)\s*=[^;]+;", r"\1;", s)' \
+            '      s = re.sub(r"\bout\s+vec4\s+", "layout(location = 0) out vec4 ", s)' \
+            '      open(p, "w").write(s)' \
+            'for p in glob.glob("vendor/**/sdl/system_android.go", recursive=True):' \
+            '  open(p, "w").write("package sdl\nfunc AndroidRequestPermission(p string) bool { return true }\n")' \
+            'for p in glob.glob("vendor/**/go-gl/gl/**/procaddr.go", recursive=True):' \
+            '  open(p, "w").write(open(p).read().replace("return fmt.Errorf", "// ignore: _ = fmt.Errorf"))' \
+            'for p in glob.glob("**/*.go", recursive=True):' \
+            '  if os.path.isfile(p) and "#cgo CFLAGS:" in (s := open(p).read()):' \
+            '    open(p, "w").write(s.replace("#cgo CFLAGS:", "#cgo CFLAGS: -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O1 "))' \
+            'for p in glob.glob("legacy/*.c"):' \
+            '  s = open(p).read()' \
+            '  if "sub_4A75C0" in s or "uint64_t*" in s:' \
+            '    h = "#include <stdint.h>\ntypedef struct __attribute__((packed)){uint64_t v;}_u64;\ntypedef struct __attribute__((packed)){double v;}_f64;\ntypedef struct __attribute__((packed)){uint32_t v;}_u32;\ntypedef struct __attribute__((packed)){int32_t v;}_s32;\n"' \
+            '    s2 = re.sub(r"\*\(\s*(?:uint64_t|int64_t)\s*\*\s*\)\s*\(([^()]+)\)", r"(((_u64*)(\1))->v)", h + s)' \
+            '    s2 = re.sub(r"\*\(\s*double\s*\*\s*\)\s*\(([^()]+)\)", r"(((_f64*)(\1))->v)", s2)' \
+            '    if "sub_4A75C0" in s2:' \
+            '      s2 = re.sub(r"\*\(\s*uint32_t\s*\*\s*\)\s*\(([^()]+)\)", r"(((_u32*)(\1))->v)", s2)' \
+            '      s2 = re.sub(r"\*\(\s*int32_t\s*\*\s*\)\s*\(([^()]+)\)", r"(((_s32*)(\1))->v)", s2)' \
+            '    open(p, "w").write(s2)' > patch.py
+          python3 patch.py
           mkdir -p cmd/android_nox
           python3 -c '
           import os

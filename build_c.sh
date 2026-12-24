@@ -35,6 +35,7 @@ for p in glob.glob("**/*.go", recursive=True):
 packed_hdr = """#include <stdint.h>
 typedef struct __attribute__((packed)) { uint64_t v; } _u64;
 typedef struct __attribute__((packed)) { double v; } _f64;
+typedef struct __attribute__((packed)) { float v; } _f32;
 typedef struct __attribute__((packed)) { uint32_t v; } _u32;
 typedef struct __attribute__((packed)) { int32_t v; } _s32;
 typedef struct __attribute__((packed)) { uint16_t v; } _u16;
@@ -42,12 +43,12 @@ typedef struct __attribute__((packed)) { int16_t v; } _s16;
 """
 
 type_map = {
-  "uint64_t": "_u64", "int64_t": "_u64", "double": "_f64",
+  "uint64_t": "_u64", "int64_t": "_u64", "double": "_f64", "float": "_f32",
   "uint32_t": "_u32", "int32_t": "_s32",
   "uint16_t": "_u16", "int16_t": "_s16",
 }
 
-pat = re.compile(r"\*\(\s*(uint64_t|int64_t|double|uint32_t|int32_t|uint16_t|int16_t)\s*\*\s*\)\s*\(")
+pat = re.compile(r"\*\(\s*(uint64_t|int64_t|double|float|uint32_t|int32_t|uint16_t|int16_t)\s*\*\s*\)\s*\(")
 
 def fix_casts(code):
   out = []
@@ -75,9 +76,9 @@ def fix_casts(code):
 
 for p in glob.glob("legacy/*.c"):
   s = open(p).read()
-  if any(k in s for k in ("sub_4A75C0", "uint64_t*", "int64_t*", "double*")):
-    s2 = packed_hdr + fix_casts(s)
-    open(p, "w").write(s2)
+  s2 = fix_casts(s)
+  if s2 != s:
+    open(p, "w").write(packed_hdr + s2)
 EOF
 python3 patch.py
 

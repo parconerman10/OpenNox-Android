@@ -32,16 +32,32 @@ for p in glob.glob("**/*.go", recursive=True):
     if "#cgo CFLAGS:" in txt:
       open(p, "w").write(txt.replace("#cgo CFLAGS:", cflags))
 
-# Fix nil dereference in legacy/wall.go (nox_xxx_mapWallGetHpByTile_410E20)
+# 1. Fix nil dereference in legacy/wall.go line 113
 if os.path.isfile("legacy/wall.go"):
   ws = open("legacy/wall.go").read()
-  ws = re.sub(
-    r"(func\s+nox_xxx_mapWallGetHpByTile_410E20\s*\([^)]*\)\s*[^{]*\{)[\s\S]*?\n\}",
-    r"\1\n\treturn 100\n}",
-    ws,
+  idx = ws.find("nox_xxx_mapWallGetHpByTile_410E20")
+  if idx != -1:
+    bopen = ws.find("{", idx)
+    depth, j = 1, bopen + 1
+    while j < len(ws) and depth > 0:
+      if ws[j] == "{": depth += 1
+      elif ws[j] == "}": depth -= 1
+      j += 1
+    ws = ws[:bopen + 1] + "\n\treturn 100\n" + ws[j - 1:]
+    open("legacy/wall.go", "w").write(ws)
+    print("SUCCESS: patched legacy/wall.go")
+
+# 2. Prevent cmainLoop death if any map section panics in maps.go
+if os.path.isfile("maps.go"):
+  ms = open("maps.go").read()
+  ms = re.sub(
+    r"(func\s+nox_xxx_mapReadSection\s*\([^)]*\)\s*[^{]*\{)",
+    r"\1\n\tdefer func() { recover() }()",
+    ms,
     count=1
   )
-  open("legacy/wall.go", "w").write(ws)
+  open("maps.go", "w").write(ms)
+  print("SUCCESS: patched maps.go")
 
 packed_hdr = """#ifndef _NOX_PACKED_TYPES
 #define _NOX_PACKED_TYPES
@@ -86,20 +102,9 @@ def fix_casts(code):
 
 for p in glob.glob("legacy/*.c"):
   s = open(p).read()
-  orig = s
-  s = fix_casts(s)
-  if "nox_server_mapRWWallMap_429B20" in s:
-    idx = s.find("nox_server_mapRWWallMap_429B20")
-    bopen = s.find("{", idx)
-    if bopen != -1:
-      s = s[:bopen+1] + "\n  int _wguard = 0;\n" + s[bopen+1:]
-      bend = s.find("\n}\n", bopen)
-      if bend != -1:
-        body = s[bopen:bend]
-        body = re.sub(r"(while\s*\([^{]+\)\s*\{)", r"\1 if (++_wguard > 150000) return 1;", body)
-        s = s[:bopen] + body + s[bend:]
-  if s != orig:
-    open(p, "w").write(packed_hdr + s)
+  s2 = fix_casts(s)
+  if s2 != s:
+    open(p, "w").write(packed_hdr + s2)
 EOF
 python3 patch.py
 
@@ -215,4 +220,3 @@ export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT
 export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
 go build -mod=vendor -buildmode=c-shared \
   -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
-

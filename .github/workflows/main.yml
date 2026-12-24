@@ -1,4 +1,4 @@
-name: Build OpenNox Android APK
+ name: Build OpenNox Android APK
 on:
   push:
     branches: [ main, master ]
@@ -152,7 +152,7 @@ jobs:
           """
           open("native-deps/include/GL/glx.h", "w").write(glx)
           '
-          GH="https://github.com"
+             GH="https://github.com"
           git clone --depth 1 --branch release-2.30.0 "${GH}/libsdl-org/SDL.git" SDL2
           sed -i 's/SDL_GL_CreateContext(SDL_Window \*window)/SDL_GL_CreateContext_Real(SDL_Window *window); SDL_GLContext SDL_GL_CreateContext(SDL_Window *window) { SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0); return SDL_GL_CreateContext_Real(window); } SDL_GLContext SDL_GL_CreateContext_Real(SDL_Window *window)/g' SDL2/src/video/SDL_video.c
           python3 -c 'import re; p="SDL2/src/video/android/SDL_androidvideo.c"; s=open(p).read(); s=re.sub(r"if\s*\(\s*Android_Window\s*\)\s*\{[^}]*Android only supports one window[^}]*\}", "if (Android_Window) { Android_DestroyWindow(_this, Android_Window); }", s); open(p,"w").write(s)'
@@ -183,7 +183,23 @@ jobs:
           find vendor -path "*/sdl/system_android.go" -exec sh -c 'printf "package sdl\nfunc AndroidRequestPermission(p string) bool { return true }\n" > "$1"' _ {} \;
           find vendor -path "*/go-gl/gl/*" -name "procaddr.go" -exec sed -i 's/return fmt.Errorf/\/\/ ignore: _ = fmt.Errorf/g' {} \;
           find . -type f -name "*.go" -exec sed -i 's/#cgo CFLAGS:/#cgo CFLAGS: -mno-unaligned-access -O0 /g' {} \;
-          python3 -c 'import glob, os, re; hdr="#version 300 es\nprecision highp float;\nprecision highp int;"; [open(p,"w").write(re.sub(r"\bout\s+vec4\s+", "layout(location = 0) out vec4 ", re.sub(r"(uniform\s+[^;=]+)\s*=[^;]+;", r"\1;", s.replace("#version 150 core",hdr).replace("#version 150",hdr)))) for p in glob.glob("**/*",recursive=True) if os.path.isfile(p) and p.endswith((".go",".glsl",".vert",".frag")) and "#version 150" in (s:=open(p).read())]'
+          python3 -c '
+          import glob, os, re
+          hdr = "#version 300 es\nprecision highp float;\nprecision highp int;"
+          for p in glob.glob("**/*", recursive=True):
+            if os.path.isfile(p) and p.endswith((".go", ".glsl", ".vert", ".frag")):
+              s = open(p).read()
+              if "#version 150" in s:
+                s = re.sub(r"\bout\s+vec4\s+", "layout(location = 0) out vec4 ", re.sub(r"(uniform\s+[^;=]+)\s*=[^;]+;", r"\1;", s.replace("#version 150 core", hdr).replace("#version 150", hdr)))
+                open(p, "w").write(s)
+          for p in glob.glob("legacy/cnxz/*.go"):
+            s = open(p).read()
+            if "unsafe.Pointer" in s and "encoding/binary" not in s:
+              s = s.replace("import (", "import (\n\t\"encoding/binary\"")
+            s = re.sub(r"\*\(\*uint32\)\(unsafe\.Pointer\(&([^)]+)\)\)", r"binary.LittleEndian.Uint32(\1[:])", s)
+            s = re.sub(r"\*\(\*uint16\)\(unsafe\.Pointer\(&([^)]+)\)\)", r"binary.LittleEndian.Uint16(\1[:])", s)
+            open(p, "w").write(s)
+          '
           mkdir -p cmd/android_nox
           python3 -c '
           import os
@@ -191,19 +207,11 @@ jobs:
           open("cmd/android_nox/crash.h", "w").write("""#include <signal.h>
           #include <stdio.h>
           #include <unistd.h>
-          #include <sys/prctl.h>
-          #ifndef PR_SET_UNALIGN
-          #define PR_SET_UNALIGN 6
-          #endif
-          #ifndef PR_UNALIGN_NOPRINT
-          #define PR_UNALIGN_NOPRINT 1
-          #endif
           static void _nox_sig(int sig) {
             dprintf(2, "\\n=== NATIVE CRASH SIGNAL %d ===\\n", sig);
             _exit(128 + sig);
           }
           static void _nox_install_sig(void) {
-            prctl(PR_SET_UNALIGN, PR_UNALIGN_NOPRINT, 0, 0, 0);
             signal(SIGSEGV, _nox_sig);
             signal(SIGABRT, _nox_sig);
             signal(SIGBUS, _nox_sig);
@@ -237,6 +245,9 @@ jobs:
           \t\t\t\t_ = os.Rename(filepath.Join(dir, n), filepath.Join(dir, lo))
           \t\t\t}}
           \t\t}}
+          \t}}
+          \tif _, err := os.Stat(filepath.Join(dir, "nox.cfg")); os.IsNotExist(err) {{
+          \t\t_ = os.WriteFile(filepath.Join(dir, "nox.cfg"), []byte("FX_VOLUME = 100\\r\\nDIALOG_VOLUME = 100\\r\\nMUSIC_VOLUME = 100\\r\\n"), 0644)
           \t}}
           \t_ = os.Setenv("NOX_DATA", dir)
           \t_ = os.Setenv("NOX_DATA_DIR", dir)
@@ -279,7 +290,7 @@ jobs:
           export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -O0 -mno-unaligned-access -D_FORTIFY_SOURCE=0 -Wno-everything"
           export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
           go build -mod=vendor -buildmode=c-shared \
-            -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox          
+            -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox      
       - name: Build & Upload APK
         run: |
           mkdir -p app/src/main/res/values app/src/main/res/values-v28 app/src/main/java/com/opennox/android apk_out

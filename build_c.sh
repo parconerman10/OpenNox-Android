@@ -89,7 +89,7 @@ def fix_go_casts(code):
       j += 1
     inner = fix_go_casts(code[m.end():j-2])
     rest = code[j:]
-    am = re.match(r"^\s*(?<![=!<>])=(?!=)\s*([^\n]+)", rest)
+    am = re.match(r"^\s*(?<![=!<>])=(?!=)\s*([^\n{;]+)", rest)
     if am:
       rhs = fix_go_casts(am.group(1))
       out.append(f"_noxSet_{gtype}(unsafe.Pointer({inner}), {rhs})")
@@ -123,7 +123,7 @@ for p in sorted(glob.glob("**/*.go", recursive=True)):
   if p.startswith("vendor/") or not os.path.isfile(p):
     continue
   s = open(p).read()
-  if "unsafe.Pointer(" in s:
+  if "nox_xxx_plrReadVals_4EEDC0" in s or p.startswith("legacy/cnxz/"):
     s2 = fix_go_casts(s)
     if s2 != s:
       pkg_dir = os.path.dirname(p) or "."
@@ -230,4 +230,3 @@ export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT
 export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
 go build -mod=vendor -buildmode=c-shared \
   -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
-

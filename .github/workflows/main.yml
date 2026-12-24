@@ -287,7 +287,7 @@ jobs:
           export CGO_ENABLED=1 GOOS=android GOARCH=arm GOARM=7
           export CC="$TC/armv7a-linux-androideabi24-clang"
           export CXX="$TC/armv7a-linux-androideabi24-clang++"
-          export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -O0 -mno-unaligned-access -D_FORTIFY_SOURCE=0 -Wno-everything"
+          export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -march=armv7-a -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -O1 -D_FORTIFY_SOURCE=0 -Wno-everything"
           export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
           go build -mod=vendor -buildmode=c-shared \
             -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox     

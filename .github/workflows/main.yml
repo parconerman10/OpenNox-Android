@@ -289,7 +289,7 @@ jobs:
           \tos.Args = args
           \tif err := opennox.RunArgs(args); err != nil {{
           \t\tfmt.Println("ERR:", err)
-              git clone --depth 1 "${GH}/noxworld-dev/opennox.git" opennox
+          git clone --depth 1 "${GH}/noxworld-dev/opennox.git" opennox
           cd opennox/src
           go mod vendor
           F_SDL=$(find vendor -path "*/sdl/system_android.go")
@@ -298,7 +298,7 @@ jobs:
           sed -i 's/return fmt.Errorf/\/\/ ignore: _ = fmt.Errorf/g' "$F_GL"
           find . -type f -name "*.go" -exec sed -i \
             's/#cgo CFLAGS:/#cgo CFLAGS: -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O1 /g' {} +
-          cat << 'PYEOF' > patch_nox.py
+          python3 -c '
           import glob, os, re
           hdr = "#version 300 es\nprecision highp float;\nprecision highp int;"
           for p in glob.glob("**/*", recursive=True):
@@ -315,8 +315,8 @@ jobs:
                 s2 = re.sub(r"\*\(\*uint32\)\(unsafe\.Pointer\(&([a-zA-Z0-9_.]+)\)\)", r"binary.LittleEndian.Uint32(\1[:])", s2)
                 s2 = re.sub(r"\*\(\*uint16\)\(unsafe\.Pointer\(&([a-zA-Z0-9_.]+)\)\)", r"binary.LittleEndian.Uint16(\1[:])", s2)
                 if s2 != s:
-                  if '"encoding/binary"' not in s2:
-                    s2 = s2.replace("import (", 'import (\n\t"encoding/binary"', 1)
+                  if "\"encoding/binary\"" not in s2:
+                    s2 = s2.replace("import (", "import (\n\t\"encoding/binary\"", 1)
                   s = s2
               if s != orig:
                 open(p, "w").write(s)
@@ -331,9 +331,8 @@ jobs:
                 s2 = re.sub(r"\*\(\s*int32_t\s*\*\s*\)\s*\(([^()]+)\)", r"(((_nox_s32*)(\1))->v)", s2)
               if s2 != s:
                 open(p, "w").write(s2)
-          PYEOF
-          python3 patch_nox.py
-           mkdir -p cmd/android_nox
+          '
+          mkdir -p cmd/android_nox
           python3 -c '
           import os
           mod = os.popen("awk \"/^module /{print \\$2; exit}\" go.mod").read().strip()
@@ -426,7 +425,7 @@ jobs:
           export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O1 -D_FORTIFY_SOURCE=0 -Wno-everything"
           export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
           go build -mod=vendor -buildmode=c-shared \
-            -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox    
+            -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox         
       - name: Build & Upload APK
         run: |
           mkdir -p app/src/main/res/values app/src/main/res/values-v28 app/src/main/java/com/opennox/android apk_out

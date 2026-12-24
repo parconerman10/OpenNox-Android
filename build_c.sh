@@ -34,13 +34,19 @@ for p in glob.glob("**/*.go", recursive=True):
 
 if os.path.isfile("legacy/wall.go"):
   ws = open("legacy/wall.go").read()
-  m = re.search(r"func\s+nox_xxx_mapWallGetHpByTile_410E20\s*\(([^)]*)\)\s*([^{]+)\{", ws)
-  if m:
-    args_sig = m.group(1)
-    ret_sig = m.group(2).strip()
-    print("PATCHING wall.go:", args_sig, "->", ret_sig)
-    ws2 = ws[:m.start()] + f"func nox_xxx_mapWallGetHpByTile_410E20({args_sig}) (_r {ret_sig}) {{\n\tdefer func() {{ recover() }}()" + ws[m.end():]
-    open("legacy/wall.go", "w").write(ws2)
+  print("=== WALL.GO ===")
+  print(ws)
+  ws2 = ws.replace(
+    "defer func() { recover() }()",
+    "defer func() { if recover() != nil { _r = 100 } }()"
+  )
+  if ws2 == ws:
+    m = re.search(r"func\s+nox_xxx_mapWallGetHpByTile_410E20\s*\(([^)]*)\)\s*([^{]+)\{", ws)
+    if m:
+      args_sig = m.group(1)
+      ret_sig = m.group(2).strip()
+      ws2 = ws[:m.start()] + f"func nox_xxx_mapWallGetHpByTile_410E20({args_sig}) (_r {ret_sig}) {{\n\tdefer func() {{ if recover() != nil {{ _r = 100 }} }}()" + ws[m.end():]
+  open("legacy/wall.go", "w").write(ws2)
 
 packed_hdr = """#ifndef _NOX_PACKED_TYPES
 #define _NOX_PACKED_TYPES

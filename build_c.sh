@@ -7,6 +7,7 @@ go mod vendor
 
 cat << 'EOF' > patch.py
 import glob, os, re
+
 hdr = "#version 300 es\nprecision highp float;\nprecision highp int;"
 for p in glob.glob("**/*", recursive=True):
   if os.path.isfile(p) and p.endswith((".go", ".glsl", ".vert", ".frag")):
@@ -16,26 +17,66 @@ for p in glob.glob("**/*", recursive=True):
       s = re.sub(r"(uniform\s+[^;=]+)\s*=[^;]+;", r"\1;", s)
       s = re.sub(r"\bout\s+vec4\s+", "layout(location = 0) out vec4 ", s)
       open(p, "w").write(s)
+
 for p in glob.glob("vendor/**/sdl/system_android.go", recursive=True):
   open(p, "w").write("package sdl\nfunc AndroidRequestPermission(p string) bool { return true }\n")
+
 for p in glob.glob("vendor/**/go-gl/gl/**/procaddr.go", recursive=True):
   txt = open(p).read().replace("return fmt.Errorf", "// ignore: _ = fmt.Errorf")
   open(p, "w").write(txt)
-cflags = "#cgo CFLAGS: -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O1 "
+
+cflags = "#cgo CFLAGS: -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O0 "
 for p in glob.glob("**/*.go", recursive=True):
   if os.path.isfile(p):
     txt = open(p).read()
     if "#cgo CFLAGS:" in txt:
       open(p, "w").write(txt.replace("#cgo CFLAGS:", cflags))
+
+packed_hdr = """#include <stdint.h>
+typedef struct __attribute__((packed)) { uint64_t v; } _u64;
+typedef struct __attribute__((packed)) { double v; } _f64;
+typedef struct __attribute__((packed)) { uint32_t v; } _u32;
+typedef struct __attribute__((packed)) { int32_t v; } _s32;
+typedef struct __attribute__((packed)) { uint16_t v; } _u16;
+typedef struct __attribute__((packed)) { int16_t v; } _s16;
+"""
+
+type_map = {
+  "uint64_t": "_u64", "int64_t": "_u64", "double": "_f64",
+  "uint32_t": "_u32", "int32_t": "_s32",
+  "uint16_t": "_u16", "int16_t": "_s16",
+}
+
+pat = re.compile(r"\*\(\s*(uint64_t|int64_t|double|uint32_t|int32_t|uint16_t|int16_t)\s*\*\s*\)\s*\(")
+
+def fix_casts(code):
+  out = []
+  i = 0
+  n = len(code)
+  while i < n:
+    m = pat.search(code, i)
+    if not m:
+      out.append(code[i:])
+      break
+    out.append(code[i:m.start()])
+    tname = type_map[m.group(1)]
+    j = m.end()
+    depth = 1
+    while j < n and depth > 0:
+      if code[j] == '(':
+        depth += 1
+      elif code[j] == ')':
+        depth -= 1
+      j += 1
+    inner = fix_casts(code[m.end():j-1])
+    out.append(f"((({tname}*)({inner}))->v)")
+    i = j
+  return "".join(out)
+
 for p in glob.glob("legacy/*.c"):
   s = open(p).read()
-  if "sub_4A75C0" in s or "uint64_t*" in s:
-    h = "#include <stdint.h>\ntypedef struct __attribute__((packed)){uint64_t v;}_u64;\ntypedef struct __attribute__((packed)){double v;}_f64;\ntypedef struct __attribute__((packed)){uint32_t v;}_u32;\ntypedef struct __attribute__((packed)){int32_t v;}_s32;\n"
-    s2 = re.sub(r"\*\(\s*(?:uint64_t|int64_t)\s*\*\s*\)\s*\(([^()]+)\)", r"(((_u64*)(\1))->v)", h + s)
-    s2 = re.sub(r"\*\(\s*double\s*\*\s*\)\s*\(([^()]+)\)", r"(((_f64*)(\1))->v)", s2)
-    if "sub_4A75C0" in s2:
-      s2 = re.sub(r"\*\(\s*uint32_t\s*\*\s*\)\s*\(([^()]+)\)", r"(((_u32*)(\1))->v)", s2)
-      s2 = re.sub(r"\*\(\s*int32_t\s*\*\s*\)\s*\(([^()]+)\)", r"(((_s32*)(\1))->v)", s2)
+  if any(k in s for k in ("sub_4A75C0", "uint64_t*", "int64_t*", "double*")):
+    s2 = packed_hdr + fix_casts(s)
     open(p, "w").write(s2)
 EOF
 python3 patch.py
@@ -131,7 +172,7 @@ export CGO_LDFLAGS_ALLOW=".*"
 export CGO_ENABLED=1 GOOS=android GOARCH=arm GOARM=7
 export CC="$TC/armv7a-linux-androideabi24-clang"
 export CXX="$TC/armv7a-linux-androideabi24-clang++"
-export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O1 -D_FORTIFY_SOURCE=0 -Wno-everything"
+export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O0 -D_FORTIFY_SOURCE=0 -Wno-everything"
 export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
 go build -mod=vendor -buildmode=c-shared \
   -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox

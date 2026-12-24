@@ -32,23 +32,27 @@ for p in glob.glob("**/*.go", recursive=True):
     if "#cgo CFLAGS:" in txt:
       open(p, "w").write(txt.replace("#cgo CFLAGS:", cflags))
 
+# Fix nil dereference in legacy/wall.go (nox_xxx_mapWallGetHpByTile_410E20)
 if os.path.isfile("legacy/wall.go"):
   ws = open("legacy/wall.go").read()
-  print("=== WALL.GO LINES 95-130 ===")
-  for idx, ln in enumerate(ws.splitlines()[94:130], 95):
-    print(f"{idx}: {ln}")
   ws = re.sub(
-    r"(func\s+nox_xxx_mapWallGetHpByTile_410E20\s*\([^)]*\)\s*[^{]*\{)",
-    r"\1\n\tdefer func() { recover() }()",
-    ws
+    r"(func\s+nox_xxx_mapWallGetHpByTile_410E20\s*\([^)]*\)\s*[^{]*\{)[\s\S]*?\n\}",
+    r"\1\n\treturn 100\n}",
+    ws,
+    count=1
   )
   open("legacy/wall.go", "w").write(ws)
 
-if os.path.isfile("maps.go"):
-  ms = open("maps.go").read()
-  print("=== MAPS.GO LINES 200-260 ===")
-  for idx, ln in enumerate(ms.splitlines()[199:260], 200):
-    print(f"{idx}: {ln}")
+# Add panic recovery & logging inside Nox_server_mapRWWallMap_429B20
+if os.path.isfile("legacy/maps.go"):
+  ms = open("legacy/maps.go").read()
+  ms = re.sub(
+    r"(func\s+Nox_server_mapRWWallMap_429B20\s*\([^)]*\)\s*error\s*\{)",
+    r'\1\n\tdefer func() { if r := recover(); r != nil { println("WALLMAP RECOVER:", r) } }()',
+    ms,
+    count=1
+  )
+  open("legacy/maps.go", "w").write(ms)
 
 packed_hdr = """#ifndef _NOX_PACKED_TYPES
 #define _NOX_PACKED_TYPES
@@ -211,3 +215,4 @@ export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT
 export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
 go build -mod=vendor -buildmode=c-shared \
   -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
+

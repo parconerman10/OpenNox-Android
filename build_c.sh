@@ -72,8 +72,8 @@ for p in glob.glob("legacy/*.c"):
   if s2 != s:
     open(p, "w").write(packed_hdr + s2)
 
-go_pat = re.compile(r"\*\(\*(uint32|int32|uint16|int16|uint64|int64|float32|float64)\)\(unsafe\.Pointer\(")
-def fix_go_casts(code):
+go_pat = re.compile(r"\*\(\*(uint32|int32|uint16|int16|uint64|int64|float32|float64)\)\(")
+def fix_go_any(code):
   out, i, n = [], 0, len(code)
   while i < n:
     m = go_pat.search(code, i)
@@ -82,16 +82,16 @@ def fix_go_casts(code):
       break
     out.append(code[i:m.start()])
     gtype = m.group(1)
-    j, depth = m.end(), 2
+    j, depth = m.end(), 1
     while j < n and depth > 0:
       if code[j] == '(': depth += 1
       elif code[j] == ')': depth -= 1
       j += 1
-    inner = fix_go_casts(code[m.end():j-2])
+    inner = fix_go_any(code[m.end():j-1])
     rest = code[j:]
     am = re.match(r"^\s*(?<![=!<>])=(?!=)\s*([^\n{;]+)", rest)
     if am:
-      rhs = fix_go_casts(am.group(1))
+      rhs = fix_go_any(am.group(1))
       out.append(f"_noxSet_{gtype}(unsafe.Pointer({inner}), {rhs})")
       i = j + am.end()
     else:
@@ -124,7 +124,8 @@ for p in sorted(glob.glob("**/*.go", recursive=True)):
     continue
   s = open(p).read()
   if "nox_xxx_plrReadVals_4EEDC0" in s or p.startswith("legacy/cnxz/"):
-    s2 = fix_go_casts(s)
+    print("PATCHING GO FILE:", p)
+    s2 = fix_go_any(s)
     if s2 != s:
       pkg_dir = os.path.dirname(p) or "."
       if pkg_dir not in patched_pkgs:
@@ -230,3 +231,4 @@ export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT
 export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
 go build -mod=vendor -buildmode=c-shared \
   -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
+

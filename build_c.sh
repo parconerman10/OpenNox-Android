@@ -32,26 +32,36 @@ for p in glob.glob("**/*.go", recursive=True):
     if "#cgo CFLAGS:" in txt:
       open(p, "w").write(txt.replace("#cgo CFLAGS:", cflags))
 
-for p in glob.glob("**/*.go", recursive=True):
-  if p.startswith("vendor/") or not os.path.isfile(p):
-    continue
-  ws = open(p).read()
-  if "nox_xxx_mapWallGetHpByTile_410E20" in ws:
-    idx = ws.find("nox_xxx_mapWallGetHpByTile_410E20")
-    fn_start = ws.rfind("func ", 0, idx)
-    if fn_start != -1:
-      brace_open = ws.find("{", idx)
-      sig = ws[fn_start:brace_open]
-      print("PATCHED WALL FUNC IN", p, ":", sig.strip())
-      depth, j = 1, brace_open + 1
-      while j < len(ws) and depth > 0:
-        if ws[j] == "{": depth += 1
-        elif ws[j] == "}": depth -= 1
-        j += 1
-      ret_part = sig.split(")")[-1]
-      body = "\n\treturn 100, true\n" if "," in ret_part else "\n\treturn 100\n"
-      ws = ws[:brace_open + 1] + body + ws[j - 1:]
-      open(p, "w").write(ws)
+if os.path.isfile("legacy/wall.go"):
+  ws = open("legacy/wall.go").read()
+  ws = re.sub(
+    r"(func\s+[^{]+\{)",
+    r"\1\n\tdefer func() { recover() }()",
+    ws
+  )
+  open("legacy/wall.go", "w").write(ws)
+
+if os.path.isfile("legacy/maps.go"):
+  ms = open("legacy/maps.go").read()
+  ms = ms.replace(
+    "func Nox_server_mapRWWallMap_429B20(",
+    "func Nox_server_mapRWWallMap_429B20_orig("
+  )
+  ms += """
+func Nox_server_mapRWWallMap_429B20(a1, a2 unsafe.Pointer) int {
+	println(">>> ENTER WallMap")
+	defer func() {
+		if r := recover(); r != nil {
+			println(">>> PANIC IN WallMap:", r)
+		}
+		println(">>> EXIT WallMap")
+	}()
+	return Nox_server_mapRWWallMap_429B20_orig(a1, a2)
+}
+"""
+  if '"unsafe"' not in ms:
+    ms = ms.replace("import (", 'import (\n\t"unsafe"', 1)
+  open("legacy/maps.go", "w").write(ms)
 
 packed_hdr = """#ifndef _NOX_PACKED_TYPES
 #define _NOX_PACKED_TYPES

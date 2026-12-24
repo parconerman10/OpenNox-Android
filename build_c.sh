@@ -100,6 +100,8 @@ for p in glob.glob("legacy/*.c"):
         if s[j] == "{": depth += 1
         elif s[j] == "}": depth -= 1
         j += 1
+      print("=== C CODE OF nox_server_mapRWWallMap_429B20 ===")
+      print(s[idx:j])
       body = s[bopen+1:j-1]
       body = re.sub(r"\bwhile\s*\(([^;]+)\)\s*\{", r"while (\1) { if (++_wg > 200000) return 1;", body)
       s = s[:bopen+1] + "\n  int _wg = 0;\n" + body + s[j-1:]
@@ -220,4 +222,3 @@ export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT
 export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
 go build -mod=vendor -buildmode=c-shared \
   -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
-

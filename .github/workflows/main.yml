@@ -163,13 +163,14 @@ jobs:
             -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24 \
             -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF
           "$CMAKE" --build b-sdl -j2
+          "$CMAKE" --install b-sdl --prefix "${ROOT}/sdl-install"
           find b-sdl -name "libSDL2.so" -exec cp {} app/src/main/jniLibs/armeabi-v7a/ \;
           git clone --depth 1 --branch 1.23.1 "${GH}/kcat/openal-soft.git" openal-soft
           "$CMAKE" -S openal-soft -B b-al -G Ninja \
             -DCMAKE_MAKE_PROGRAM="$NINJA" \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24 \
-            -DCMAKE_PREFIX_PATH="${ROOT}/b-sdl" \
+            -DCMAKE_PREFIX_PATH="${ROOT}/sdl-install" \
             -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH \
             -DLIBTYPE=SHARED -DALSOFT_UTILS=OFF -DALSOFT_EXAMPLES=OFF -DALSOFT_TESTS=OFF \
             -DALSOFT_BACKEND_SDL2=ON -DALSOFT_REQUIRE_SDL2=ON

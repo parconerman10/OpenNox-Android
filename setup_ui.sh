@@ -96,11 +96,11 @@ public class MainActivity extends SDLActivity {
     private void requestStoragePermissions() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             if (!Environment.isExternalStorageManager()) {
-                Toast.makeText(this, "I-allow ang file access para mabasa ang Download/noxrpg", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Allow file access for Download/noxrpg", Toast.LENGTH_LONG).show();
                 try {
-                    Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-                    intent.setData(Uri.parse("package:" + getPackageName()));
-                    startActivity(intent);
+                    Intent i = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+                    i.setData(Uri.parse("package:" + getPackageName()));
+                    startActivity(i);
                 } catch (Exception e) {
                     startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
                 }
@@ -178,7 +178,7 @@ public class MainActivity extends SDLActivity {
             isEditMode = !isEditMode;
             touchOverlay.setEditMode(isEditMode);
             editHudBtn.setText(isEditMode ? "SAVE" : "EDIT");
-            Toast.makeText(this, isEditMode ? "I-drag ang button o analog" : "Naka-save na!", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, isEditMode ? "Drag buttons or analog" : "Saved!", Toast.LENGTH_SHORT).show();
         });
     }
 
@@ -196,17 +196,16 @@ public class MainActivity extends SDLActivity {
     private void switchMode(boolean controlsMode) {
         isControlsMode = controlsMode;
         touchOverlay.setHudVisible(isControlsMode);
+        int activeBg = Color.argb(220, 255, 215, 80);
+        int idleBg = Color.argb(170, 25, 25, 25);
+        mode1TouchBtn.setTextColor(isControlsMode ? Color.WHITE : Color.BLACK);
+        mode1TouchBtn.setBackgroundColor(isControlsMode ? idleBg : activeBg);
+        mode2ControlsBtn.setTextColor(isControlsMode ? Color.BLACK : Color.WHITE);
+        mode2ControlsBtn.setBackgroundColor(isControlsMode ? activeBg : idleBg);
         if (isControlsMode) {
-            mode1TouchBtn.setTextColor(Color.WHITE);
-            mode1TouchBtn.setBackgroundColor(Color.argb(170, 25, 25, 25));
-            mode2ControlsBtn.setTextColor(Color.BLACK);
-            mode2ControlsBtn.setBackgroundColor(Color.argb(220, 255, 215, 80));
             editHudBtn.setVisibility(View.VISIBLE);
             watermarkText.setVisibility(View.GONE);
         } else {
             isEditMode = false;
             touchOverlay.setEditMode(false);
             editHudBtn.setText("EDIT");
-            editHudBtn.setVisibility(View.GONE);
-            mode1TouchBtn.setTextColor(Color.BLACK);
-            mode1TouchBtn.setBackgroundColor(Color.argb(220, 255, 215, 80));

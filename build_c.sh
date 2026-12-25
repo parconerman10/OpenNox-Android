@@ -46,18 +46,22 @@ if os.path.isfile("legacy/wall.go"):
     ws = ws[:bopen + 1] + "\n\treturn 100\n" + ws[j - 1:]
     open("legacy/wall.go", "w").write(ws)
 
-# Inspect maps.go & skip broken 32-bit WallMap C call cleanly so map loads completely
+# Check why cryptfile / WallMap fails on 32-bit ARM & print maps.go
 if os.path.isfile("maps.go"):
   ms = open("maps.go").read()
-  print("=== MAPS.GO SECTION READER ===")
-  idx = ms.find("nox_xxx_mapReadSection")
-  if idx != -1:
-    print(ms[idx:idx+1800])
-  ms = ms.replace(
-    "return legacy.Nox_server_mapRWWallMap_429B20(cf, a2)",
-    "return nil"
+  ms = re.sub(
+    r"return\s+legacy\.Nox_server_mapRWWallMap_429B20\([^)]+\)",
+    "return nil",
+    ms
   )
   open("maps.go", "w").write(ms)
+  print("PATCHED maps.go WallMap call")
+
+# Also check legacy/common/cryptfile for 32-bit int/uint64 alignment bugs!
+for p in glob.glob("legacy/common/cryptfile/*.go"):
+  cs = open(p).read()
+  print("=== CRYPTFILE:", p, "===")
+  print(cs[:1500])
 
 packed_hdr = """#ifndef _NOX_PACKED_TYPES
 #define _NOX_PACKED_TYPES
@@ -102,9 +106,10 @@ def fix_casts(code):
 
 for p in glob.glob("legacy/*.c"):
   s = open(p).read()
-  s2 = fix_casts(s)
-  if s2 != s:
-    open(p, "w").write(packed_hdr + s2)
+  orig = s
+  s = fix_casts(s)
+  if s != orig:
+    open(p, "w").write(packed_hdr + s)
 EOF
 python3 patch.py
 
@@ -220,3 +225,4 @@ export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT
 export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
 go build -mod=vendor -buildmode=c-shared \
   -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
+

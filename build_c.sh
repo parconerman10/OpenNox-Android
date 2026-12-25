@@ -32,7 +32,7 @@ for p in glob.glob("**/*.go", recursive=True):
     if "#cgo CFLAGS:" in txt:
       open(p, "w").write(txt.replace("#cgo CFLAGS:", cflags))
 
-# 1. Fix nil dereference in legacy/wall.go
+# Fix nil dereference in legacy/wall.go (nox_xxx_mapWallGetHpByTile_410E20)
 if os.path.isfile("legacy/wall.go"):
   ws = open("legacy/wall.go").read()
   idx = ws.find("nox_xxx_mapWallGetHpByTile_410E20")
@@ -45,19 +45,7 @@ if os.path.isfile("legacy/wall.go"):
       j += 1
     ws = ws[:bopen + 1] + "\n\treturn 100\n" + ws[j - 1:]
     open("legacy/wall.go", "w").write(ws)
-
-# 2. Skip WallMap cleanly using cf.SectionEnd() so subsequent map sections align!
-if os.path.isfile("maps.go"):
-  ms = open("maps.go").read()
-  if '"unsafe"' not in ms:
-    ms = ms.replace("import (", 'import (\n\t"unsafe"', 1)
-  ms2 = ms.replace(
-    "legacy.Nox_server_mapRWWallMap_429B20",
-    "func(cf *cryptfile.CryptFile, _ unsafe.Pointer) error { cf.SectionEnd(); return nil }"
-  )
-  assert ms2 != ms, "Failed to replace Nox_server_mapRWWallMap_429B20 in maps.go"
-  open("maps.go", "w").write(ms2)
-  print("SUCCESS: replaced WallMap handler with cf.SectionEnd() in maps.go")
+    print("SUCCESS: patched nox_xxx_mapWallGetHpByTile_410E20 in legacy/wall.go")
 
 packed_hdr = """#ifndef _NOX_PACKED_TYPES
 #define _NOX_PACKED_TYPES

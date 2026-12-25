@@ -35,11 +35,12 @@ public class MainActivity extends SDLActivity {
 
     private TouchOverlayView touchOverlay;
     private TextView watermarkText;
-    private TextView hudToggleBtn;
+    private TextView mode1TouchBtn;
+    private TextView mode2ControlsBtn;
     private TextView editHudBtn;
     private TextView keyboardBtn;
     private View hiddenKeyTarget;
-    private boolean isHudVisible = false;
+    private boolean isControlsMode = false;
     private boolean isEditMode = false;
     private String gameDataPath;
 
@@ -141,16 +142,16 @@ public class MainActivity extends SDLActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
         watermarkText = new TextView(this);
-        watermarkText.setText("Nox Revive Mobile • parconerman10");
-        watermarkText.setTextColor(Color.argb(190, 220, 220, 220));
-        watermarkText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        watermarkText.setText("NOX REVIVE MOBILE");
+        watermarkText.setTextColor(Color.argb(235, 255, 225, 130));
+        watermarkText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         watermarkText.setTypeface(Typeface.DEFAULT_BOLD);
-        watermarkText.setShadowLayer(4f, 1f, 1f, Color.BLACK);
+        watermarkText.setShadowLayer(6f, 2f, 2f, Color.BLACK);
         FrameLayout.LayoutParams wmParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         wmParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        wmParams.bottomMargin = 16;
+        wmParams.bottomMargin = 14;
         root.addView(watermarkText, wmParams);
 
         LinearLayout topBar = new LinearLayout(this);
@@ -161,88 +162,79 @@ public class MainActivity extends SDLActivity {
         topBarParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         topBarParams.topMargin = 10;
 
-        hudToggleBtn = new TextView(this);
-        hudToggleBtn.setText("SHOW CONTROLS");
-        hudToggleBtn.setTextColor(Color.WHITE);
-        hudToggleBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        hudToggleBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        hudToggleBtn.setBackgroundColor(Color.argb(165, 20, 20, 20));
-        hudToggleBtn.setPadding(22, 10, 22, 10);
+        mode1TouchBtn = new TextView(this);
+        mode1TouchBtn.setText(" 1 ");
+        mode1TouchBtn.setTextColor(Color.BLACK);
+        mode1TouchBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        mode1TouchBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        mode1TouchBtn.setBackgroundColor(Color.argb(220, 255, 215, 80));
+        mode1TouchBtn.setPadding(24, 10, 24, 10);
 
-        keyboardBtn = new TextView(this);
-        keyboardBtn.setText("KEYBOARD");
-        keyboardBtn.setTextColor(Color.CYAN);
-        keyboardBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        keyboardBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        keyboardBtn.setBackgroundColor(Color.argb(165, 15, 35, 45));
-        keyboardBtn.setPadding(22, 10, 22, 10);
+        mode2ControlsBtn = new TextView(this);
+        mode2ControlsBtn.setText(" 2 ");
+        mode2ControlsBtn.setTextColor(Color.WHITE);
+        mode2ControlsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        mode2ControlsBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        mode2ControlsBtn.setBackgroundColor(Color.argb(170, 25, 25, 25));
+        mode2ControlsBtn.setPadding(24, 10, 24, 10);
 
         editHudBtn = new TextView(this);
-        editHudBtn.setText("EDIT POS");
+        editHudBtn.setText("EDIT");
         editHudBtn.setTextColor(Color.YELLOW);
-        editHudBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        editHudBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         editHudBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        editHudBtn.setBackgroundColor(Color.argb(165, 40, 30, 10));
+        editHudBtn.setBackgroundColor(Color.argb(175, 45, 35, 10));
         editHudBtn.setPadding(22, 10, 22, 10);
         editHudBtn.setVisibility(View.GONE);
+
+        keyboardBtn = new TextView(this);
+        keyboardBtn.setText("ABC");
+        keyboardBtn.setTextColor(Color.CYAN);
+        keyboardBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        keyboardBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        keyboardBtn.setBackgroundColor(Color.argb(175, 15, 35, 45));
+        keyboardBtn.setPadding(22, 10, 22, 10);
 
         LinearLayout.LayoutParams itemMargin = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        itemMargin.leftMargin = 12;
+        itemMargin.leftMargin = 10;
 
-        topBar.addView(hudToggleBtn);
-        topBar.addView(keyboardBtn, itemMargin);
+        topBar.addView(mode1TouchBtn);
+        topBar.addView(mode2ControlsBtn, itemMargin);
         topBar.addView(editHudBtn, itemMargin);
+        topBar.addView(keyboardBtn, itemMargin);
         root.addView(topBar, topBarParams);
 
+        mode1TouchBtn.setOnClickListener(v -> switchMode(false));
+        mode2ControlsBtn.setOnClickListener(v -> switchMode(true));
         keyboardBtn.setOnClickListener(v -> openSoftKeyboard());
-
-        hudToggleBtn.setOnClickListener(v -> {
-            isHudVisible = !isHudVisible;
-            touchOverlay.setHudVisible(isHudVisible);
-            if (isHudVisible) {
-                watermarkText.setVisibility(View.GONE);
-                editHudBtn.setVisibility(View.VISIBLE);
-                hudToggleBtn.setText("HIDE HUD");
-            } else {
-                isEditMode = false;
-                touchOverlay.setEditMode(false);
-                editHudBtn.setText("EDIT POS");
-                editHudBtn.setVisibility(View.GONE);
-                watermarkText.setVisibility(View.VISIBLE);
-                hudToggleBtn.setText("SHOW CONTROLS");
-            }
-        });
 
         editHudBtn.setOnClickListener(v -> {
             isEditMode = !isEditMode;
             touchOverlay.setEditMode(isEditMode);
             if (isEditMode) {
-                editHudBtn.setText("SAVE POS");
-                Toast.makeText(this, "I-drag ang kahit anong button o analog para ilipat", Toast.LENGTH_SHORT).show();
+                editHudBtn.setText("SAVE");
+                Toast.makeText(this, "I-drag ang button o analog para ilipat", Toast.LENGTH_SHORT).show();
             } else {
-                editHudBtn.setText("EDIT POS");
-                Toast.makeText(this, "Naka-save na ang pwesto ng controls!", Toast.LENGTH_SHORT).show();
+                editHudBtn.setText("EDIT");
+                Toast.makeText(this, "Naka-save na ang controls!", Toast.LENGTH_SHORT).show();
             }
         });
     }
 
-    private void openSoftKeyboard() {
-        hiddenKeyTarget.requestFocus();
-        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-        if (imm != null) {
-            imm.showSoftInput(hiddenKeyTarget, InputMethodManager.SHOW_FORCED);
-        }
-    }
-
-    private void sendKeyToSDL(int keyCode) {
-        SDLActivity.onNativeKeyDown(keyCode);
-        SDLActivity.onNativeKeyUp(keyCode);
-    }
-
-    private void sendTextToSDL(CharSequence text) {
-        if (text == null) return;
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c == '\n') {
+    private void switchMode(boolean controlsMode) {
+        isControlsMode = controlsMode;
+        touchOverlay.setHudVisible(isControlsMode);
+        if (isControlsMode) {
+            mode1TouchBtn.setTextColor(Color.WHITE);
+            mode1TouchBtn.setBackgroundColor(Color.argb(170, 25, 25, 25));
+            mode2ControlsBtn.setTextColor(Color.BLACK);
+            mode2ControlsBtn.setBackgroundColor(Color.argb(220, 255, 215, 80));
+            editHudBtn.setVisibility(View.VISIBLE);
+            watermarkText.setVisibility(View.GONE);
+        } else {
+            isEditMode = false;
+            touchOverlay.setEditMode(false);
+            editHudBtn.setText("EDIT");
+            editHudBtn.setVisibility(View.GONE);

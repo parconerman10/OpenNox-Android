@@ -5,7 +5,6 @@ mkdir -p app/src/main/res/values
 mkdir -p app/src/main/res/mipmap-mdpi app/src/main/res/mipmap-hdpi app/src/main/res/mipmap-xhdpi app/src/main/res/mipmap-xxhdpi app/src/main/res/mipmap-xxxhdpi
 rm -rf app/src/main/res/mipmap-anydpi-v26
 
-# Copy Hecubah icon to all mipmap densities so Android always displays it!
 if [ -f "app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" ]; then
   for d in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi; do
     cp -f app/src/main/res/mipmap-xxxhdpi/ic_launcher.png "app/src/main/res/${d}/ic_launcher.png"
@@ -23,7 +22,8 @@ EOF
 
 cat << 'EOF' > app/src/main/AndroidManifest.xml
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://android.com">
+<manifest xmlns:android="http://android.com"
+    xmlns:tools="http://android.com">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
@@ -36,7 +36,8 @@ cat << 'EOF' > app/src/main/AndroidManifest.xml
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="NOX REVIVE MOBILE"
         android:requestLegacyExternalStorage="true"
-        android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+        android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+        tools:replace="android:icon,android:roundIcon,android:label,android:theme">
         <activity
             android:name=".MainActivity"
             android:label="NOX REVIVE MOBILE"
@@ -235,5 +236,3 @@ public class MainActivity extends SDLActivity {
         mode2ControlsBtn.setBackgroundColor(Color.argb(170, 25, 25, 25));
         mode2ControlsBtn.setPadding(24, 10, 24, 10);
 
-        editHudBtn = new TextView(this);
-        editHudBtn.setText("EDIT");

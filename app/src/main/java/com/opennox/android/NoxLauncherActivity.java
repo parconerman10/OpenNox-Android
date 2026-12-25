@@ -95,7 +95,6 @@ public class MainActivity extends SDLActivity {
     private void setupCustomOverlay() {
         FrameLayout root = (FrameLayout) mLayout;
 
-        // Invisible focusable view para magbukas ang Android Soft Keyboard at maipadala ang keys sa SDL2
         hiddenKeyTarget = new View(this) {
             @Override
             public boolean onCheckIsTextEditor() {
@@ -135,7 +134,6 @@ public class MainActivity extends SDLActivity {
         hiddenKeyTarget.setFocusableInTouchMode(true);
         root.addView(hiddenKeyTarget, new FrameLayout.LayoutParams(1, 1));
 
-        // Palaging active ang TouchOverlayView: kapag naka-HIDE HUD, 1-tap direct mouse click ito sa menu/intro!
         touchOverlay = new TouchOverlayView(this);
         touchOverlay.setHudVisible(false);
         root.addView(touchOverlay, new FrameLayout.LayoutParams(
@@ -143,7 +141,7 @@ public class MainActivity extends SDLActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
         watermarkText = new TextView(this);
-        watermarkText.setText("OpenNox Android Port • parconerman10");
+        watermarkText.setText("Nox Revive Mobile • parconerman10");
         watermarkText.setTextColor(Color.argb(190, 220, 220, 220));
         watermarkText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         watermarkText.setTypeface(Typeface.DEFAULT_BOLD);
@@ -240,3 +238,11 @@ public class MainActivity extends SDLActivity {
 
     private void sendKeyToSDL(int keyCode) {
         SDLActivity.onNativeKeyDown(keyCode);
+        SDLActivity.onNativeKeyUp(keyCode);
+    }
+
+    private void sendTextToSDL(CharSequence text) {
+        if (text == null) return;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\n') {

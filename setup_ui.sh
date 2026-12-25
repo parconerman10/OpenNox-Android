@@ -20,7 +20,6 @@ cat << 'EOF' > app/src/main/res/values/strings.xml
 </resources>
 EOF
 
-# Patch existing valid AndroidManifest.xml safely without touching XML namespaces!
 python3 - << 'PY'
 import re
 p = "app/src/main/AndroidManifest.xml"
@@ -67,20 +66,13 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import org.libsdl.app.SDLActivity;
-
 import java.io.File;
 
 public class MainActivity extends SDLActivity {
-
     private TouchOverlayView touchOverlay;
-    private TextView watermarkText;
-    private TextView mode1TouchBtn;
-    private TextView mode2ControlsBtn;
-    private TextView editHudBtn;
-    private TextView keyboardBtn;
+    private TextView watermarkText, mode1TouchBtn, mode2ControlsBtn, editHudBtn, keyboardBtn;
     private View hiddenKeyTarget;
-    private boolean isControlsMode = false;
-    private boolean isEditMode = false;
+    private boolean isControlsMode = false, isEditMode = false;
     private String gameDataPath;
 
     @Override
@@ -88,7 +80,6 @@ public class MainActivity extends SDLActivity {
         setupGameDirectory();
         requestStoragePermissions();
         super.onCreate(savedInstanceState);
-
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hideSystemUI();
         setupCustomOverlay();
@@ -97,16 +88,9 @@ public class MainActivity extends SDLActivity {
     private void setupGameDirectory() {
         File downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
         File noxDir = new File(downloadDir, "noxrpg");
-        if (!noxDir.exists()) {
-            noxDir.mkdirs();
-        }
+        if (!noxDir.exists()) noxDir.mkdirs();
         gameDataPath = noxDir.getAbsolutePath();
-
-        try {
-            Os.setenv("NOX_DATA_DIR", gameDataPath, true);
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
+        try { Os.setenv("NOX_DATA_DIR", gameDataPath, true); } catch (Exception e) { e.printStackTrace(); }
     }
 
     private void requestStoragePermissions() {
@@ -118,53 +102,31 @@ public class MainActivity extends SDLActivity {
                     intent.setData(Uri.parse("package:" + getPackageName()));
                     startActivity(intent);
                 } catch (Exception e) {
-                    Intent intent = new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
-                    startActivity(intent);
+                    startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
                 }
             }
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(new String[]{
-                        Manifest.permission.READ_EXTERNAL_STORAGE,
-                        Manifest.permission.WRITE_EXTERNAL_STORAGE
-                }, 101);
+                requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE}, 101);
             }
         }
     }
 
     private void setupCustomOverlay() {
         FrameLayout root = (FrameLayout) mLayout;
-
         hiddenKeyTarget = new View(this) {
-            @Override
-            public boolean onCheckIsTextEditor() {
-                return true;
-            }
-
-            @Override
-            public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
+            @Override public boolean onCheckIsTextEditor() { return true; }
+            @Override public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
                 outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD;
                 outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_ACTION_DONE;
                 return new BaseInputConnection(this, false) {
-                    @Override
-                    public boolean commitText(CharSequence text, int newCursorPosition) {
-                        sendTextToSDL(text);
+                    @Override public boolean commitText(CharSequence text, int newCursorPosition) { sendTextToSDL(text); return true; }
+                    @Override public boolean deleteSurroundingText(int beforeLength, int afterLength) {
+                        for (int i = 0; i < beforeLength; i++) sendKeyToSDL(KeyEvent.KEYCODE_DEL);
                         return true;
                     }
-
-                    @Override
-                    public boolean deleteSurroundingText(int beforeLength, int afterLength) {
-                        for (int i = 0; i < beforeLength; i++) {
-                            sendKeyToSDL(KeyEvent.KEYCODE_DEL);
-                        }
-                        return true;
-                    }
-
-                    @Override
-                    public boolean sendKeyEvent(KeyEvent event) {
-                        if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                            sendKeyToSDL(event.getKeyCode());
-                        }
+                    @Override public boolean sendKeyEvent(KeyEvent event) {
+                        if (event.getAction() == KeyEvent.ACTION_DOWN) sendKeyToSDL(event.getKeyCode());
                         return super.sendKeyEvent(event);
                     }
                 };
@@ -176,9 +138,7 @@ public class MainActivity extends SDLActivity {
 
         touchOverlay = new TouchOverlayView(this);
         touchOverlay.setHudVisible(false);
-        root.addView(touchOverlay, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(touchOverlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         watermarkText = new TextView(this);
         watermarkText.setText("NOX REVIVE MOBILE");
@@ -186,57 +146,68 @@ public class MainActivity extends SDLActivity {
         watermarkText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         watermarkText.setTypeface(Typeface.DEFAULT_BOLD);
         watermarkText.setShadowLayer(6f, 2f, 2f, Color.BLACK);
-        FrameLayout.LayoutParams wmParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
+        FrameLayout.LayoutParams wmParams = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         wmParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
         wmParams.bottomMargin = 14;
         root.addView(watermarkText, wmParams);
 
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
-        FrameLayout.LayoutParams topBarParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
+        FrameLayout.LayoutParams topBarParams = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         topBarParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         topBarParams.topMargin = 10;
 
-        mode1TouchBtn = new TextView(this);
-        mode1TouchBtn.setText(" 1 ");
-        mode1TouchBtn.setTextColor(Color.BLACK);
-        mode1TouchBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        mode1TouchBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        mode1TouchBtn.setBackgroundColor(Color.argb(220, 255, 215, 80));
-        mode1TouchBtn.setPadding(24, 10, 24, 10);
-
-        mode2ControlsBtn = new TextView(this);
-        mode2ControlsBtn.setText(" 2 ");
-        mode2ControlsBtn.setTextColor(Color.WHITE);
-        mode2ControlsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        mode2ControlsBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        mode2ControlsBtn.setBackgroundColor(Color.argb(170, 25, 25, 25));
-        mode2ControlsBtn.setPadding(24, 10, 24, 10);
-
-        editHudBtn = new TextView(this);
-        editHudBtn.setText("EDIT");
-        editHudBtn.setTextColor(Color.YELLOW);
-        editHudBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        editHudBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        editHudBtn.setBackgroundColor(Color.argb(175, 45, 35, 10));
-        editHudBtn.setPadding(22, 10, 22, 10);
+        mode1TouchBtn = makeTopBtn(" 1 ", Color.BLACK, Color.argb(220, 255, 215, 80));
+        mode2ControlsBtn = makeTopBtn(" 2 ", Color.WHITE, Color.argb(170, 25, 25, 25));
+        editHudBtn = makeTopBtn("EDIT", Color.YELLOW, Color.argb(175, 45, 35, 10));
         editHudBtn.setVisibility(View.GONE);
+        keyboardBtn = makeTopBtn("ABC", Color.CYAN, Color.argb(175, 15, 35, 45));
 
-        keyboardBtn = new TextView(this);
-        keyboardBtn.setText("ABC");
-        keyboardBtn.setTextColor(Color.CYAN);
-        keyboardBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        keyboardBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        keyboardBtn.setBackgroundColor(Color.argb(175, 15, 35, 45));
-        keyboardBtn.setPadding(22, 10, 22, 10);
-
-        LinearLayout.LayoutParams itemMargin = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
+        LinearLayout.LayoutParams itemMargin = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         itemMargin.leftMargin = 10;
-
         topBar.addView(mode1TouchBtn);
+        topBar.addView(mode2ControlsBtn, itemMargin);
+        topBar.addView(editHudBtn, itemMargin);
+        topBar.addView(keyboardBtn, itemMargin);
+        root.addView(topBar, topBarParams);
+
+        mode1TouchBtn.setOnClickListener(v -> switchMode(false));
+        mode2ControlsBtn.setOnClickListener(v -> switchMode(true));
+        keyboardBtn.setOnClickListener(v -> openSoftKeyboard());
+        editHudBtn.setOnClickListener(v -> {
+            isEditMode = !isEditMode;
+            touchOverlay.setEditMode(isEditMode);
+            editHudBtn.setText(isEditMode ? "SAVE" : "EDIT");
+            Toast.makeText(this, isEditMode ? "I-drag ang button o analog" : "Naka-save na!", Toast.LENGTH_SHORT).show();
+        });
+    }
+
+    private TextView makeTopBtn(String txt, int fg, int bg) {
+        TextView tv = new TextView(this);
+        tv.setText(txt);
+        tv.setTextColor(fg);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setBackgroundColor(bg);
+        tv.setPadding(22, 10, 22, 10);
+        return tv;
+    }
+
+    private void switchMode(boolean controlsMode) {
+        isControlsMode = controlsMode;
+        touchOverlay.setHudVisible(isControlsMode);
+        if (isControlsMode) {
+            mode1TouchBtn.setTextColor(Color.WHITE);
+            mode1TouchBtn.setBackgroundColor(Color.argb(170, 25, 25, 25));
+            mode2ControlsBtn.setTextColor(Color.BLACK);
+            mode2ControlsBtn.setBackgroundColor(Color.argb(220, 255, 215, 80));
+            editHudBtn.setVisibility(View.VISIBLE);
+            watermarkText.setVisibility(View.GONE);
+        } else {
+            isEditMode = false;
+            touchOverlay.setEditMode(false);
+            editHudBtn.setText("EDIT");
+            editHudBtn.setVisibility(View.GONE);
+            mode1TouchBtn.setTextColor(Color.BLACK);
+            mode1TouchBtn.setBackgroundColor(Color.argb(220, 255, 215, 80));
+            mode2ControlsBtn.setTextColor(Color.WHITE);

@@ -1,4 +1,4 @@
-package com.parconerman10.opennox;
+package com.opennox.android;
 
 import android.Manifest;
 import android.content.Context;
@@ -236,5 +236,3 @@ public class MainActivity extends SDLActivity {
         } else {
             isEditMode = false;
             touchOverlay.setEditMode(false);
-            editHudBtn.setText("EDIT");
-            editHudBtn.setVisibility(View.GONE);

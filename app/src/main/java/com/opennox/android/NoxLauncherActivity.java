@@ -1,6 +1,7 @@
 package com.parconerman10.opennox;
 
 import android.Manifest;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -11,11 +12,17 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.Settings;
 import android.system.Os;
+import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.inputmethod.BaseInputConnection;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -30,6 +37,8 @@ public class MainActivity extends SDLActivity {
     private TextView watermarkText;
     private TextView hudToggleBtn;
     private TextView editHudBtn;
+    private TextView keyboardBtn;
+    private View hiddenKeyTarget;
     private boolean isHudVisible = false;
     private boolean isEditMode = false;
     private String gameDataPath;
@@ -86,8 +95,49 @@ public class MainActivity extends SDLActivity {
     private void setupCustomOverlay() {
         FrameLayout root = (FrameLayout) mLayout;
 
+        // Invisible focusable view para magbukas ang Android Soft Keyboard at maipadala ang keys sa SDL2
+        hiddenKeyTarget = new View(this) {
+            @Override
+            public boolean onCheckIsTextEditor() {
+                return true;
+            }
+
+            @Override
+            public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
+                outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD;
+                outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_ACTION_DONE;
+                return new BaseInputConnection(this, false) {
+                    @Override
+                    public boolean commitText(CharSequence text, int newCursorPosition) {
+                        sendTextToSDL(text);
+                        return true;
+                    }
+
+                    @Override
+                    public boolean deleteSurroundingText(int beforeLength, int afterLength) {
+                        for (int i = 0; i < beforeLength; i++) {
+                            sendKeyToSDL(KeyEvent.KEYCODE_DEL);
+                        }
+                        return true;
+                    }
+
+                    @Override
+                    public boolean sendKeyEvent(KeyEvent event) {
+                        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                            sendKeyToSDL(event.getKeyCode());
+                        }
+                        return super.sendKeyEvent(event);
+                    }
+                };
+            }
+        };
+        hiddenKeyTarget.setFocusable(true);
+        hiddenKeyTarget.setFocusableInTouchMode(true);
+        root.addView(hiddenKeyTarget, new FrameLayout.LayoutParams(1, 1));
+
+        // Palaging active ang TouchOverlayView: kapag naka-HIDE HUD, 1-tap direct mouse click ito sa menu/intro!
         touchOverlay = new TouchOverlayView(this);
-        touchOverlay.setVisibility(View.GONE);
+        touchOverlay.setHudVisible(false);
         root.addView(touchOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
@@ -118,15 +168,23 @@ public class MainActivity extends SDLActivity {
         hudToggleBtn.setTextColor(Color.WHITE);
         hudToggleBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         hudToggleBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        hudToggleBtn.setBackgroundColor(Color.argb(150, 20, 20, 20));
+        hudToggleBtn.setBackgroundColor(Color.argb(165, 20, 20, 20));
         hudToggleBtn.setPadding(22, 10, 22, 10);
+
+        keyboardBtn = new TextView(this);
+        keyboardBtn.setText("KEYBOARD");
+        keyboardBtn.setTextColor(Color.CYAN);
+        keyboardBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        keyboardBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        keyboardBtn.setBackgroundColor(Color.argb(165, 15, 35, 45));
+        keyboardBtn.setPadding(22, 10, 22, 10);
 
         editHudBtn = new TextView(this);
         editHudBtn.setText("EDIT POS");
         editHudBtn.setTextColor(Color.YELLOW);
         editHudBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         editHudBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        editHudBtn.setBackgroundColor(Color.argb(150, 40, 30, 10));
+        editHudBtn.setBackgroundColor(Color.argb(165, 40, 30, 10));
         editHudBtn.setPadding(22, 10, 22, 10);
         editHudBtn.setVisibility(View.GONE);
 
@@ -136,13 +194,16 @@ public class MainActivity extends SDLActivity {
         itemMargin.leftMargin = 12;
 
         topBar.addView(hudToggleBtn);
+        topBar.addView(keyboardBtn, itemMargin);
         topBar.addView(editHudBtn, itemMargin);
         root.addView(topBar, topBarParams);
 
+        keyboardBtn.setOnClickListener(v -> openSoftKeyboard());
+
         hudToggleBtn.setOnClickListener(v -> {
             isHudVisible = !isHudVisible;
+            touchOverlay.setHudVisible(isHudVisible);
             if (isHudVisible) {
-                touchOverlay.setVisibility(View.VISIBLE);
                 watermarkText.setVisibility(View.GONE);
                 editHudBtn.setVisibility(View.VISIBLE);
                 hudToggleBtn.setText("HIDE HUD");
@@ -151,7 +212,6 @@ public class MainActivity extends SDLActivity {
                 touchOverlay.setEditMode(false);
                 editHudBtn.setText("EDIT POS");
                 editHudBtn.setVisibility(View.GONE);
-                touchOverlay.setVisibility(View.GONE);
                 watermarkText.setVisibility(View.VISIBLE);
                 hudToggleBtn.setText("SHOW CONTROLS");
             }
@@ -162,7 +222,7 @@ public class MainActivity extends SDLActivity {
             touchOverlay.setEditMode(isEditMode);
             if (isEditMode) {
                 editHudBtn.setText("SAVE POS");
-                Toast.makeText(this, "I-drag ang kahit anong button para ilipat", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "I-drag ang kahit anong button o analog para ilipat", Toast.LENGTH_SHORT).show();
             } else {
                 editHudBtn.setText("EDIT POS");
                 Toast.makeText(this, "Naka-save na ang pwesto ng controls!", Toast.LENGTH_SHORT).show();
@@ -170,41 +230,13 @@ public class MainActivity extends SDLActivity {
         });
     }
 
-    @Override
-    public void onWindowFocusChanged(boolean hasFocus) {
-        super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) {
-            hideSystemUI();
+    private void openSoftKeyboard() {
+        hiddenKeyTarget.requestFocus();
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.showSoftInput(hiddenKeyTarget, InputMethodManager.SHOW_FORCED);
         }
     }
 
-    private void hideSystemUI() {
-        getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_FULLSCREEN
-        );
-    }
-
-    @Override
-    protected String[] getLibraries() {
-        return new String[]{
-                "SDL2",
-                "openal",
-                "opennox"
-        };
-    }
-
-    @Override
-    protected String[] getArguments() {
-        if (gameDataPath == null) {
-            setupGameDirectory();
-        }
-        return new String[]{
-                "--data=" + gameDataPath
-        };
-    }
-}
+    private void sendKeyToSDL(int keyCode) {
+        SDLActivity.onNativeKeyDown(keyCode);

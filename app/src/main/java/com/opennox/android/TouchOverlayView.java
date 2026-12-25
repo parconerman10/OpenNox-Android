@@ -51,14 +51,26 @@ public class TouchOverlayView extends View {
     private int currentSkillSet = 1, currentClassTheme = 0;
     private int stickPointerId = -1, aimPointerId = -1;
     private float stickBaseX, stickBaseY, stickBaseR, stickKnobX, stickKnobY, cursorX, cursorY;
+    private float walkTargetX, walkTargetY;
 
     private final Paint circlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
+    private final Runnable walkPulse = new Runnable() {
+        @Override
+        public void run() {
+            if (stickActive && hudVisible && !editMode) {
+                sendMouse(MotionEvent.ACTION_MOVE, 0, walkTargetX, walkTargetY);
+                sendMouse(MotionEvent.ACTION_DOWN, MotionEvent.BUTTON_SECONDARY, walkTargetX, walkTargetY);
+                postDelayed(this, 45);
+            }
+        }
+    };
+
     public TouchOverlayView(Context context) {
         super(context);
-        prefs = context.getSharedPreferences("nox_hud_prefs_v3", Context.MODE_PRIVATE);
+        prefs = context.getSharedPreferences("nox_hud_prefs_v4", Context.MODE_PRIVATE);
         strokePaint.setStyle(Paint.Style.STROKE);
         strokePaint.setStrokeWidth(3.5f);
         textPaint.setColor(Color.WHITE);
@@ -81,11 +93,12 @@ public class TouchOverlayView extends View {
     }
 
     private void releaseAllInputs() {
+        removeCallbacks(walkPulse);
         for (HudButton b : activePointers.values()) {
             b.pressed = false;
             if (b.keyCode != 0) SDLActivity.onNativeKeyUp(b.keyCode);
             if (b.mouseButton != 0) sendMouse(MotionEvent.ACTION_UP, b.mouseButton, cursorX, cursorY);
-            if (b.alsoLeftClick) sendMouse(MotionEvent.ACTION_UP, 1, cursorX, cursorY);
+            if (b.alsoLeftClick) sendMouse(MotionEvent.ACTION_UP, MotionEvent.BUTTON_PRIMARY, cursorX, cursorY);
         }
         activePointers.clear();
         if (stickActive) {
@@ -93,7 +106,7 @@ public class TouchOverlayView extends View {
             stickPointerId = -1;
             stickKnobX = stickBaseX;
             stickKnobY = stickBaseY;
-            sendMouse(MotionEvent.ACTION_UP, 3, cursorX, cursorY);
+            sendMouse(MotionEvent.ACTION_UP, MotionEvent.BUTTON_SECONDARY, cursorX, cursorY);
         }
         aimPointerId = -1;
     }
@@ -125,8 +138,8 @@ public class TouchOverlayView extends View {
         super.onSizeChanged(w, h, oldw, oldh);
         buttons.clear();
         float unit = Math.min(w, h);
-        cursorX = w * 0.5f;
-        cursorY = h * 0.5f;
+        cursorX = walkTargetX = w * 0.5f;
+        cursorY = walkTargetY = h * 0.5f;
 
         stickBaseR = unit * 0.145f;
         stickBaseX = stickBaseR + unit * 0.08f;
@@ -145,16 +158,16 @@ public class TouchOverlayView extends View {
         buttons.add(new HudButton("inv", "INV", w - utilR * 3.3f - unit * 0.22f, topY, utilR, Color.argb(150, 150, 120, 70), KeyEvent.KEYCODE_I, 0, false, false));
         buttons.add(new HudButton("set", "SET", w - utilR - unit * 0.22f, topY, utilR, Color.argb(150, 100, 100, 100), KeyEvent.KEYCODE_ESCAPE, 0, false, false));
 
-        float atkR = unit * 0.128f;
+        float atkR = unit * 0.132f;
         float atkX = w - atkR - unit * 0.17f;
         float atkY = h - atkR - unit * 0.07f;
-        buttons.add(new HudButton("atk", "ATK", atkX, atkY, atkR, getClassColor(), 0, 1, false, true));
+        buttons.add(new HudButton("atk", "ATK", atkX, atkY, atkR, getClassColor(), 0, MotionEvent.BUTTON_PRIMARY, false, true));
 
-        float smallActionR = unit * 0.075f;
+        float smallActionR = unit * 0.078f;
         buttons.add(new HudButton("jump", "JUMP/ACT", atkX - atkR - smallActionR - unit * 0.028f, atkY + (atkR - smallActionR) * 0.45f, smallActionR, getClassColor(), KeyEvent.KEYCODE_SPACE, 0, true, true));
-        buttons.add(new HudButton("move", "MOVE", atkX, atkY - atkR - smallActionR - unit * 0.028f, smallActionR, getClassColor(), 0, 3, false, true));
+        buttons.add(new HudButton("move", "MOVE", atkX, atkY - atkR - smallActionR - unit * 0.028f, smallActionR, getClassColor(), 0, MotionEvent.BUTTON_SECONDARY, false, true));
 
-        float spR = unit * 0.062f;
+        float spR = unit * 0.065f;
         int[] spellKeys = {KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_F, KeyEvent.KEYCODE_G};
         float ringRadius = atkR + smallActionR * 1.95f + spR * 1.15f;
         for (int i = 0; i < 5; i++) {
@@ -162,7 +175,7 @@ public class TouchOverlayView extends View {
             buttons.add(new HudButton("sp" + (i + 1), String.valueOf(i + 1), atkX + (float) (Math.cos(angle) * ringRadius), atkY - (float) (Math.sin(angle) * ringRadius), spR, getClassColor(), spellKeys[i], 0, false, true));
         }
 
-        float setBtnR = unit * 0.062f;
+        float setBtnR = unit * 0.065f;
         setCycleBtn = new HudButton("skillset", getSetLabel(), atkX - ringRadius * 0.58f, atkY - ringRadius - setBtnR * 0.75f, setBtnR, getClassColor(), 0, 0, false, true);
         buttons.add(setCycleBtn);
 
@@ -212,14 +225,3 @@ public class TouchOverlayView extends View {
         float h = Math.max(1f, getHeight());
         cursorX = Math.max(0f, Math.min(w, x));
         cursorY = Math.max(0f, Math.min(h, y));
-        float targetW = (SDLActivity.mSurface != null && SDLActivity.mSurface.getWidth() > 0) ? SDLActivity.mSurface.getWidth() : w;
-        float targetH = (SDLActivity.mSurface != null && SDLActivity.mSurface.getHeight() > 0) ? SDLActivity.mSurface.getHeight() : h;
-        SDLActivity.onNativeMouse(button, action, cursorX * (targetW / w), cursorY * (targetH / h), false);
-    }
-
-    private void updateAnalogMovement(float touchX, float touchY) {
-        float dx = touchX - stickBaseX;
-        float dy = touchY - stickBaseY;
-        float dist = (float) Math.hypot(dx, dy);
-        if (dist > stickBaseR && dist > 0f) {
-            stickKnobX = stickBaseX + (dx / dist) * stickBaseR;

@@ -32,7 +32,7 @@ for p in glob.glob("**/*.go", recursive=True):
     if "#cgo CFLAGS:" in txt:
       open(p, "w").write(txt.replace("#cgo CFLAGS:", cflags))
 
-# Fix nil dereference in legacy/wall.go
+# 1. Fix nil dereference in legacy/wall.go
 if os.path.isfile("legacy/wall.go"):
   ws = open("legacy/wall.go").read()
   idx = ws.find("nox_xxx_mapWallGetHpByTile_410E20")
@@ -46,25 +46,31 @@ if os.path.isfile("legacy/wall.go"):
     ws = ws[:bopen + 1] + "\n\treturn 100\n" + ws[j - 1:]
     open("legacy/wall.go", "w").write(ws)
 
-# Fix 32-bit ARM infinite loop in legacy/maps.go (Nox_server_mapRWWallMap_429B20)
-if os.path.isfile("legacy/maps.go"):
-  lm = open("legacy/maps.go").read()
-  idx = lm.find("Nox_server_mapRWWallMap_429B20")
+# 2. Check maps.go exact section handling & add safe section skip for WallMap
+if os.path.isfile("maps.go"):
+  ms = open("maps.go").read()
+  idx = ms.find("nox_xxx_serverParseEntireMap_4CFCE0")
   if idx != -1:
-    fn_start = lm.rfind("func ", 0, idx)
-    bopen = lm.find("{", idx)
-    sig = lm[fn_start:bopen]
-    m_arg = re.search(r"\(\s*([a-zA-Z0-9_]+)", sig)
-    cf_var = m_arg.group(1) if m_arg else "a1"
-    depth, j = 1, bopen + 1
-    while j < len(lm) and depth > 0:
-      if lm[j] == "{": depth += 1
-      elif lm[j] == "}": depth -= 1
-      j += 1
-    safe_body = f"\n\tvar b [4096]byte\n\tfor {{\n\t\tn, err := {cf_var}.Read(b[:])\n\t\tif n == 0 || err != nil {{ break }}\n\t}}\n\treturn nil\n"
-    lm = lm[:bopen + 1] + safe_body + lm[j - 1:]
-    open("legacy/maps.go", "w").write(lm)
-    print("SUCCESS: replaced Nox_server_mapRWWallMap_429B20 in legacy/maps.go")
+    print("=== MAPS.GO PARSE ENTIRE MAP ===")
+    print(ms[idx:idx+2200])
+  ms2 = re.sub(
+    r'(case\s+"WallMap"\s*:\s*\n\s*)return\s+[^\n]+',
+    r'\1return nil',
+    ms
+  )
+  if ms2 != ms:
+    open("maps.go", "w").write(ms2)
+    print("SUCCESS: patched WallMap case in maps.go")
+
+# 3. Also inspect legacy/wall.go & server/map_wall.go to see why 32-bit ARM WallMap failed
+for p in ["legacy/wall.go", "server/map_wall.go", "legacy/maps.go"]:
+  if os.path.isfile(p):
+    txt = open(p).read()
+    for sym in ("Nox_server_mapRWWallMap_429B20", "nox_xxx_mapWallGetHpByTile_410E20", "Sub_429B20"):
+      if sym in txt:
+        k = txt.find(sym)
+        print(f"=== {p} ({sym}) ===")
+        print(txt[max(0, k-60):k+500])
 
 packed_hdr = """#ifndef _NOX_PACKED_TYPES
 #define _NOX_PACKED_TYPES

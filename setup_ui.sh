@@ -659,6 +659,7 @@ tag_arr = "_" + "_ARR_" + "_"
 tag_idx = "_" + "_IDX_" + "_"
 for p in ("app/src/main/java/com/opennox/android/MainActivity.java", "app/src/main/java/com/opennox/android/TouchOverlayView.java"):
     s = open(p).read().replace(tag_arr, lb + rb).replace(tag_idx, lb + "i" + rb)
+    s = s.replace("SDLActivity.mSurface != null && SDLActivity.mSurface.getWidth() > 0) ? SDLActivity.mSurface.getWidth() :", "true) ? w :")
+    s = s.replace("SDLActivity.mSurface != null && SDLActivity.mSurface.getHeight() > 0) ? SDLActivity.mSurface.getHeight() :", "true) ? h :")
     open(p, "w").write(s)
 '
-

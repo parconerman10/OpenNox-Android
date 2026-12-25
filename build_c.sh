@@ -32,36 +32,42 @@ for p in glob.glob("**/*.go", recursive=True):
     if "#cgo CFLAGS:" in txt:
       open(p, "w").write(txt.replace("#cgo CFLAGS:", cflags))
 
-# Fix nil dereference in legacy/wall.go
-if os.path.isfile("legacy/wall.go"):
-  ws = open("legacy/wall.go").read()
-  idx = ws.find("nox_xxx_mapWallGetHpByTile_410E20")
+def replace_go_func_body(filepath, func_name, new_body):
+  if not os.path.isfile(filepath):
+    return
+  txt = open(filepath).read()
+  idx = txt.find("func " + func_name)
+  if idx == -1:
+    idx = txt.find(func_name)
+    if idx != -1:
+      idx = txt.rfind("func ", 0, idx)
   if idx != -1:
-    bopen = ws.find("{", idx)
+    bopen = txt.find("{", idx)
     depth, j = 1, bopen + 1
-    while j < len(ws) and depth > 0:
-      if ws[j] == "{": depth += 1
-      elif ws[j] == "}": depth -= 1
+    while j < len(txt) and depth > 0:
+      if txt[j] == "{": depth += 1
+      elif txt[j] == "}": depth -= 1
       j += 1
-    ws = ws[:bopen + 1] + "\n\treturn 100\n" + ws[j - 1:]
-    open("legacy/wall.go", "w").write(ws)
+    txt = txt[:bopen + 1] + "\n" + new_body + "\n" + txt[j - 1:]
+    open(filepath, "w").write(txt)
+    print(f"PATCHED {func_name} in {filepath}")
 
-# Check why cryptfile / WallMap fails on 32-bit ARM & print maps.go
-if os.path.isfile("maps.go"):
-  ms = open("maps.go").read()
-  ms = re.sub(
-    r"return\s+legacy\.Nox_server_mapRWWallMap_429B20\([^)]+\)",
-    "return nil",
-    ms
-  )
-  open("maps.go", "w").write(ms)
-  print("PATCHED maps.go WallMap call")
+replace_go_func_body("legacy/wall.go", "nox_xxx_mapWallGetHpByTile_410E20", "\treturn 100")
 
-# Also check legacy/common/cryptfile for 32-bit int/uint64 alignment bugs!
-for p in glob.glob("legacy/common/cryptfile/*.go"):
+# Check why cryptfile / WallMap fails: let's inspect legacy/maps.go around Nox_server_mapRWWallMap_429B20
+if os.path.isfile("legacy/maps.go"):
+  lm = open("legacy/maps.go").read()
+  idx = lm.find("Nox_server_mapRWWallMap_429B20")
+  if idx != -1:
+    print("=== LEGACY/MAPS.GO WallMap ===")
+    print(lm[max(0, idx-80):idx+500])
+
+# Also inspect cryptfile read functions for 32-bit ARM bugs
+for p in sorted(glob.glob("legacy/common/cryptfile/*.go")):
   cs = open(p).read()
-  print("=== CRYPTFILE:", p, "===")
-  print(cs[:1500])
+  if "Read" in cs or "Seek" in cs:
+    print("=== CRYPTFILE:", p, "===")
+    print(cs[:1200])
 
 packed_hdr = """#ifndef _NOX_PACKED_TYPES
 #define _NOX_PACKED_TYPES
@@ -108,6 +114,18 @@ for p in glob.glob("legacy/*.c"):
   s = open(p).read()
   orig = s
   s = fix_casts(s)
+  if "nox_server_mapRWWallMap_429B20" in s:
+    idx = s.find("nox_server_mapRWWallMap_429B20")
+    bopen = s.find("{", idx)
+    if bopen != -1:
+      depth, j = 1, bopen + 1
+      while j < len(s) and depth > 0:
+        if s[j] == "{": depth += 1
+        elif s[j] == "}": depth -= 1
+        j += 1
+      body = s[bopen+1:j-1]
+      body = re.sub(r"\bwhile\s*\(([^;]+)\)\s*\{", r"while (\1) { if (++_wg > 200000) return 1;", body)
+      s = s[:bopen+1] + "\n  int _wg = 0;\n" + body + s[j-1:]
   if s != orig:
     open(p, "w").write(packed_hdr + s)
 EOF

@@ -32,7 +32,7 @@ for p in glob.glob("**/*.go", recursive=True):
     if "#cgo CFLAGS:" in txt:
       open(p, "w").write(txt.replace("#cgo CFLAGS:", cflags))
 
-# Fix nil dereference in legacy/wall.go (nox_xxx_mapWallGetHpByTile_410E20)
+# Fix nil dereference in legacy/wall.go
 if os.path.isfile("legacy/wall.go"):
   ws = open("legacy/wall.go").read()
   idx = ws.find("nox_xxx_mapWallGetHpByTile_410E20")
@@ -45,7 +45,18 @@ if os.path.isfile("legacy/wall.go"):
       j += 1
     ws = ws[:bopen + 1] + "\n\treturn 100\n" + ws[j - 1:]
     open("legacy/wall.go", "w").write(ws)
-    print("SUCCESS: patched nox_xxx_mapWallGetHpByTile_410E20 in legacy/wall.go")
+
+# Print exact WallMap C function & cryptfile Go functions to locate the 32-bit ARM bug
+for p in glob.glob("legacy/*.c"):
+  s = open(p).read()
+  if "nox_server_mapRWWallMap_429B20" in s:
+    idx = s.find("nox_server_mapRWWallMap_429B20")
+    print(f"=== {p} nox_server_mapRWWallMap_429B20 ===")
+    print(s[idx:idx+2500])
+
+for p in sorted(glob.glob("legacy/common/cryptfile/*.go")):
+  print(f"=== {p} ===")
+  print(open(p).read()[:2500])
 
 packed_hdr = """#ifndef _NOX_PACKED_TYPES
 #define _NOX_PACKED_TYPES

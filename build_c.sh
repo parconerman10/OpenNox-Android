@@ -1,273 +1,224 @@
-#!/usr/bin/env bash
-set -e
-GH="https://github.com"
-git clone --depth 1 "${GH}/noxworld-dev/opennox.git" opennox
-cd opennox/src
-go mod vendor
+package com.parconerman10.opennox;
 
-cat << 'EOF' > patch.py
-import glob, os, re
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import org.libsdl.app.SDLActivity;
 
-hdr = "#version 300 es\nprecision highp float;\nprecision highp int;"
-for p in glob.glob("**/*", recursive=True):
-  if os.path.isfile(p) and p.endswith((".go", ".glsl", ".vert", ".frag")):
-    s = open(p).read()
-    if "#version 150" in s:
-      s = s.replace("#version 150 core", hdr).replace("#version 150", hdr)
-      s = re.sub(r"(uniform\s+[^;=]+)\s*=[^;]+;", r"\1;", s)
-      s = re.sub(r"\bout\s+vec4\s+", "layout(location = 0) out vec4 ", s)
-      open(p, "w").write(s)
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
-for p in glob.glob("vendor/**/sdl/system_android.go", recursive=True):
-  open(p, "w").write("package sdl\nfunc AndroidRequestPermission(p string) bool { return true }\n")
+public class TouchOverlayView extends View {
 
-for p in glob.glob("vendor/**/go-gl/gl/**/procaddr.go", recursive=True):
-  txt = open(p).read().replace("return fmt.Errorf", "// ignore: _ = fmt.Errorf")
-  open(p, "w").write(txt)
+    private static final int SDL_BTN_LEFT = 1;
+    private static final int SDL_BTN_RIGHT = 3;
 
-cflags = "#cgo CFLAGS: -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O0 "
-for p in glob.glob("**/*.go", recursive=True):
-  if os.path.isfile(p):
-    txt = open(p).read()
-    if "#cgo CFLAGS:" in txt:
-      open(p, "w").write(txt.replace("#cgo CFLAGS:", cflags))
+    private static class HudButton {
+        String id, label;
+        float cx, cy, radius;
+        int color, keyCode, sdlMouseBtn;
+        boolean alsoLeftClick, isClassThemed, pressed;
 
-# Fix nil dereference in legacy/wall.go
-if os.path.isfile("legacy/wall.go"):
-  ws = open("legacy/wall.go").read()
-  idx = ws.find("nox_xxx_mapWallGetHpByTile_410E20")
-  if idx != -1:
-    bopen = ws.find("{", idx)
-    depth, j = 1, bopen + 1
-    while j < len(ws) and depth > 0:
-      if ws[j] == "{": depth += 1
-      elif ws[j] == "}": depth -= 1
-      j += 1
-    ws = ws[:bopen + 1] + "\n\treturn 100\n" + ws[j - 1:]
-    open("legacy/wall.go", "w").write(ws)
+        HudButton(String id, String label, float cx, float cy, float radius, int color, int keyCode, int sdlMouseBtn, boolean alsoLeftClick, boolean isClassThemed) {
+            this.id = id;
+            this.label = label;
+            this.cx = cx;
+            this.cy = cy;
+            this.radius = radius;
+            this.color = color;
+            this.keyCode = keyCode;
+            this.sdlMouseBtn = sdlMouseBtn;
+            this.alsoLeftClick = alsoLeftClick;
+            this.isClassThemed = isClassThemed;
+        }
 
-# Pure-Go WallMap reader/writer in maps.go (handles both Map Load AND Auto-Save!)
-if os.path.isfile("maps.go"):
-  ms = open("maps.go").read()
-  if '"unsafe"' not in ms:
-    ms = ms.replace("import (", 'import (\n\t"unsafe"', 1)
-  go_wallmap = """func(cf *cryptfile.CryptFile, _ unsafe.Pointer) (err error) {
-		defer func() {
-			if recover() != nil {
-				err = nil
-			}
-		}()
-		var hdr [12]byte
-		if _, err := cf.Read(hdr[:]); err != nil {
-			return err
-		}
-		var b [1]byte
-		for {
-			if _, err := cf.Read(b[:]); err != nil {
-				return err
-			}
-			if b[0] == 0xff {
-				break
-			}
-			var rec [4]byte
-			if _, err := cf.Read(rec[:]); err != nil {
-				return err
-			}
-		}
-		return nil
-	}"""
-  ms2 = ms.replace("legacy.Nox_server_mapRWWallMap_429B20", go_wallmap)
-  assert ms2 != ms, "Failed to replace Nox_server_mapRWWallMap_429B20 in maps.go"
-  open("maps.go", "w").write(ms2)
-  print("SUCCESS: installed pure-Go WallMap reader/saver in maps.go")
+        boolean contains(float x, float y) {
+            float dx = x - cx, dy = y - cy;
+            return (dx * dx + dy * dy) <= (radius * radius * 1.25f);
+        }
+    }
 
-packed_hdr = """#ifndef _NOX_PACKED_TYPES
-#define _NOX_PACKED_TYPES
-#include <stdint.h>
-typedef struct __attribute__((packed)) { uint64_t v; } _u64;
-typedef struct __attribute__((packed)) { double v; } _f64;
-typedef struct __attribute__((packed)) { float v; } _f32;
-typedef struct __attribute__((packed)) { uint32_t v; } _u32;
-typedef struct __attribute__((packed)) { int32_t v; } _s32;
-typedef struct __attribute__((packed)) { uint16_t v; } _u16;
-typedef struct __attribute__((packed)) { int16_t v; } _s16;
-#endif
-"""
-type_map = {
-  "uint64_t": "_u64", "int64_t": "_u64", "unsigned long long": "_u64", "long long": "_u64",
-  "double": "_f64", "float": "_f32",
-  "uint32_t": "_u32", "unsigned int": "_u32", "unsigned long": "_u32",
-  "int32_t": "_s32", "int": "_s32", "long": "_s32",
-  "uint16_t": "_u16", "unsigned short": "_u16",
-  "int16_t": "_s16", "short": "_s16",
-}
-pat = re.compile(r"\*\(\s*(uint64_t|int64_t|unsigned long long|long long|double|float|uint32_t|unsigned int|unsigned long|int32_t|int|long|uint16_t|unsigned short|int16_t|short)\s*\*\s*\)\s*\(")
+    private final List<HudButton> buttons = new ArrayList<>();
+    private final Map<Integer, HudButton> activePointers = new HashMap<>();
+    private final SharedPreferences prefs;
 
-mem_map = {
-  "getMemU64Ptr": "_u64", "getMemI64Ptr": "_u64",
-  "getMemDoublePtr": "_f64", "getMemFloatPtr": "_f32",
-  "getMemU32Ptr": "_u32", "getMemI32Ptr": "_s32",
-  "getMemU16Ptr": "_u16", "getMemI16Ptr": "_s16",
-}
-mem_pat = re.compile(r"\*\s*(getMem(?:U64|I64|Double|Float|U32|I32|U16|I16)Ptr)\s*\(")
+    private boolean hudVisible = false, editMode = false, draggingStick = false, stickActive = false;
+    private HudButton draggingButton = null, setCycleBtn = null, classThemeBtn = null;
+    private int currentSkillSet = 1, currentClassTheme = 0;
+    private int stickPointerId = -1, aimPointerId = -1;
+    private float stickBaseX, stickBaseY, stickBaseR, stickKnobX, stickKnobY, cursorX, cursorY;
 
-def fix_casts(code):
-  out, i, n = [], 0, len(code)
-  while i < n:
-    m = pat.search(code, i)
-    if not m:
-      out.append(code[i:])
-      break
-    out.append(code[i:m.start()])
-    tname = type_map[m.group(1)]
-    j, depth = m.end(), 1
-    while j < n and depth > 0:
-      if code[j] == '(': depth += 1
-      elif code[j] == ')': depth -= 1
-      j += 1
-    inner = fix_casts(code[m.end():j-1])
-    out.append(f"((({tname}*)({inner}))->v)")
-    i = j
-  return "".join(out)
+    private final Paint circlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-def fix_mem_ptrs(code):
-  out, i, n = [], 0, len(code)
-  while i < n:
-    m = mem_pat.search(code, i)
-    if not m:
-      out.append(code[i:])
-      break
-    out.append(code[i:m.start()])
-    fn = m.group(1)
-    tname = mem_map[fn]
-    j, depth = m.end(), 1
-    while j < n and depth > 0:
-      if code[j] == '(': depth += 1
-      elif code[j] == ')': depth -= 1
-      j += 1
-    inner = fix_mem_ptrs(code[m.end():j-1])
-    out.append(f"((({tname}*)({fn}({inner})))->v)")
-    i = j
-  return "".join(out)
+    public TouchOverlayView(Context context) {
+        super(context);
+        prefs = context.getSharedPreferences("nox_hud_prefs_v5", Context.MODE_PRIVATE);
+        strokePaint.setStyle(Paint.Style.STROKE);
+        strokePaint.setStrokeWidth(3.5f);
+        textPaint.setColor(Color.WHITE);
+        textPaint.setTextAlign(Paint.Align.CENTER);
+        textPaint.setFakeBoldText(true);
+    }
 
-for p in glob.glob("legacy/*.c"):
-  s = open(p).read()
-  s2 = fix_mem_ptrs(fix_casts(s))
-  if s2 != s:
-    open(p, "w").write(packed_hdr + s2)
-EOF
-python3 patch.py
+    public void setHudVisible(boolean visible) {
+        this.hudVisible = visible;
+        if (!visible) releaseAllInputs();
+        invalidate();
+    }
 
-mkdir -p cmd/android_nox
-cat << 'EOF' > cmd/android_nox/crash.h
-#define _GNU_SOURCE
-#include <signal.h>
-#include <stdio.h>
-#include <unistd.h>
-#include <dlfcn.h>
-#include <ucontext.h>
-static void _nox_siginfo(int sig, siginfo_t *info, void *uctx) {
-  Dl_info dli;
-  void *addr = info ? info->si_addr : 0;
-  ucontext_t *uc = (ucontext_t *)uctx;
-  void *pc = uc ? (void *)uc->uc_mcontext.arm_pc : 0;
-  dprintf(2, "\n=== NATIVE CRASH SIGNAL %d at addr=%p pc=%p code=%d ===\n", sig, addr, pc, info ? info->si_code : 0);
-  if (pc && dladdr(pc, &dli) && dli.dli_sname) {
-    dprintf(2, "PC SYMBOL: %s + 0x%x\n", dli.dli_sname, (unsigned)((char*)pc - (char*)dli.dli_saddr));
-  }
-  _exit(128 + sig);
-}
-static void _nox_install_sig(void) {
-  struct sigaction sa;
-  sa.sa_sigaction = _nox_siginfo;
-  sigemptyset(&sa.sa_mask);
-  sa.sa_flags = SA_SIGINFO;
-  sigaction(SIGSEGV, &sa, NULL);
-  sigaction(SIGABRT, &sa, NULL);
-  sigaction(SIGBUS, &sa, NULL);
-}
-EOF
+    public void setEditMode(boolean enabled) {
+        this.editMode = enabled;
+        draggingButton = null;
+        draggingStick = false;
+        if (!enabled) savePositions();
+        invalidate();
+    }
 
-MOD=$(awk '/^module /{print $2; exit}' go.mod)
-cat << EOF > cmd/android_nox/main.go
-package main
-/*
-#include <stdlib.h>
-#include "crash.h"
-*/
-import "C"
-import (
-	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
-	"runtime/debug"
-	"strings"
-	"syscall"
-	"unsafe"
-	opennox "${MOD}"
-)
-//export SDL_main
-func SDL_main(argc C.int, argv **C.char) C.int {
-	dir := "/storage/emulated/0/Download/noxrpg"
-	_ = os.Chdir(dir)
-	var paths []string
-	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && p != dir {
-			paths = append(paths, p)
-		}
-		return nil
-	})
-	for i := len(paths) - 1; i >= 0; i-- {
-		p := paths[i]
-		b := filepath.Base(p)
-		lo := strings.ToLower(b)
-		if b != lo {
-			_ = os.Rename(p, filepath.Join(filepath.Dir(p), lo))
-		}
-	}
-	_ = os.Remove(filepath.Join(dir, "alsoft.conf"))
-	_ = os.WriteFile(filepath.Join(dir, "nox.cfg"), []byte("FX_VOLUME = 100\r\nDIALOG_VOLUME = 100\r\nMUSIC_VOLUME = 100\r\n"), 0644)
-	_ = os.Setenv("NOX_DATA", dir)
-	_ = os.Setenv("NOX_DATA_DIR", dir)
-	_ = os.Setenv("HOME", dir)
-	_ = os.Setenv("XDG_CONFIG_HOME", dir)
-	_ = os.Setenv("ALSOFT_DRIVERS", "sdl2")
-	_ = os.Setenv("GODEBUG", "asyncpreemptoff=1,cgocheck=0")
-	_ = os.Setenv("GOMEMLIMIT", "180MiB")
-	debug.SetGCPercent(20)
-	debug.SetTraceback("all")
-	if f, err := os.Create(dir + "/engine_log.txt"); err == nil {
-		syscall.Dup2(int(f.Fd()), 1)
-		syscall.Dup2(int(f.Fd()), 2)
-		os.Stdout = f
-		os.Stderr = f
-	}
-	C._nox_install_sig()
-	args := make([]string, int(argc))
-	ptr := (*[1 << 16]*C.char)(unsafe.Pointer(argv))[:argc:argc]
-	for i, s := range ptr {
-		args[i] = C.GoString(s)
-	}
-	fmt.Println("BOOT ARGS:", args)
-	os.Args = args
-	if err := opennox.RunArgs(args); err != nil {
-		fmt.Println("ERR:", err)
-		return 1
-	}
-	return 0
-}
-func main() {}
-EOF
+    private void releaseAllInputs() {
+        for (HudButton b : activePointers.values()) {
+            b.pressed = false;
+            if (b.keyCode != 0) SDLActivity.onNativeKeyUp(b.keyCode);
+            if (b.sdlMouseBtn != 0) sendMouse(MotionEvent.ACTION_UP, b.sdlMouseBtn, cursorX, cursorY);
+            if (b.alsoLeftClick) sendMouse(MotionEvent.ACTION_UP, SDL_BTN_LEFT, cursorX, cursorY);
+        }
+        activePointers.clear();
+        if (stickActive) {
+            stickActive = false;
+            stickPointerId = -1;
+            stickKnobX = stickBaseX;
+            stickKnobY = stickBaseY;
+            sendMouse(MotionEvent.ACTION_UP, SDL_BTN_RIGHT, cursorX, cursorY);
+        }
+        aimPointerId = -1;
+    }
 
-export PKG_CONFIG_PATH="${ROOT}/native-deps/pkgconfig"
-export CGO_CFLAGS_ALLOW=".*"
-export CGO_LDFLAGS_ALLOW=".*"
-export CGO_ENABLED=1 GOOS=android GOARCH=arm GOARM=7
-export CC="$TC/armv7a-linux-androideabi24-clang"
-export CXX="$TC/armv7a-linux-androideabi24-clang++"
-export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O0 -D_FORTIFY_SOURCE=0 -Wno-everything"
-export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
-go build -mod=vendor -buildmode=c-shared \
-  -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
+    private void savePositions() {
+        SharedPreferences.Editor ed = prefs.edit();
+        ed.putFloat("stick_x", stickBaseX);
+        ed.putFloat("stick_y", stickBaseY);
+        for (HudButton b : buttons) {
+            ed.putFloat("btn_x_" + b.id, b.cx);
+            ed.putFloat("btn_y_" + b.id, b.cy);
+        }
+        ed.apply();
+    }
 
+    private void loadSavedPositions() {
+        stickBaseX = prefs.getFloat("stick_x", stickBaseX);
+        stickBaseY = prefs.getFloat("stick_y", stickBaseY);
+        stickKnobX = stickBaseX;
+        stickKnobY = stickBaseY;
+        for (HudButton b : buttons) {
+            b.cx = prefs.getFloat("btn_x_" + b.id, b.cx);
+            b.cy = prefs.getFloat("btn_y_" + b.id, b.cy);
+        }
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        buttons.clear();
+        float unit = Math.min(w, h);
+        cursorX = w * 0.5f;
+        cursorY = h * 0.5f;
+
+        stickBaseR = unit * 0.145f;
+        stickBaseX = stickBaseR + unit * 0.08f;
+        stickBaseY = h - stickBaseR - unit * 0.16f;
+        stickKnobX = stickBaseX;
+        stickKnobY = stickBaseY;
+
+        float utilR = unit * 0.050f;
+        float underBuffY = unit * 0.16f;
+        buttons.add(new HudButton("swap", "SWAP", utilR + unit * 0.03f, underBuffY, utilR, Color.argb(155, 80, 120, 160), KeyEvent.KEYCODE_TAB, 0, false, false));
+        buttons.add(new HudButton("map", "MAP", utilR * 3.3f + unit * 0.03f, underBuffY, utilR, Color.argb(155, 80, 140, 110), KeyEvent.KEYCODE_M, 0, false, false));
+        classThemeBtn = new HudButton("classtheme", getClassLabel(), utilR * 5.6f + unit * 0.03f, underBuffY, utilR, getClassColor(), 0, 0, false, true);
+        buttons.add(classThemeBtn);
+
+        float topY = utilR + unit * 0.035f;
+        buttons.add(new HudButton("inv", "INV", w - utilR * 3.3f - unit * 0.22f, topY, utilR, Color.argb(150, 150, 120, 70), KeyEvent.KEYCODE_I, 0, false, false));
+        buttons.add(new HudButton("set", "SET", w - utilR - unit * 0.22f, topY, utilR, Color.argb(150, 100, 100, 100), KeyEvent.KEYCODE_ESCAPE, 0, false, false));
+
+        float atkR = unit * 0.132f;
+        float atkX = w - atkR - unit * 0.17f;
+        float atkY = h - atkR - unit * 0.07f;
+        buttons.add(new HudButton("atk", "ATK", atkX, atkY, atkR, getClassColor(), 0, SDL_BTN_LEFT, false, true));
+
+        float smallActionR = unit * 0.078f;
+        buttons.add(new HudButton("jump", "JUMP/ACT", atkX - atkR - smallActionR - unit * 0.028f, atkY + (atkR - smallActionR) * 0.45f, smallActionR, getClassColor(), KeyEvent.KEYCODE_SPACE, 0, true, true));
+        buttons.add(new HudButton("move", "MOVE", atkX, atkY - atkR - smallActionR - unit * 0.028f, smallActionR, getClassColor(), 0, SDL_BTN_RIGHT, false, true));
+
+        float spR = unit * 0.065f;
+        int spellKeys = {KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_F, KeyEvent.KEYCODE_G};
+        float ringRadius = atkR + smallActionR * 1.95f + spR * 1.15f;
+        for (int i = 0; i < 5; i++) {
+            double angle = Math.toRadians(180 - (i * 22));
+            buttons.add(new HudButton("sp" + (i + 1), String.valueOf(i + 1), atkX + (float) (Math.cos(angle) * ringRadius), atkY - (float) (Math.sin(angle) * ringRadius), spR, getClassColor(), spellKeys[i], 0, false, true));
+        }
+
+        float setBtnR = unit * 0.065f;
+        setCycleBtn = new HudButton("skillset", getSetLabel(), atkX - ringRadius * 0.58f, atkY - ringRadius - setBtnR * 0.75f, setBtnR, getClassColor(), 0, 0, false, true);
+        buttons.add(setCycleBtn);
+
+        float potR = unit * 0.052f;
+        float potX = w - potR - unit * 0.035f;
+        float hpY = h * 0.28f;
+        buttons.add(new HudButton("hp", "HP/FOOD", potX, hpY, potR, Color.argb(170, 200, 45, 45), KeyEvent.KEYCODE_H, 0, false, false));
+        buttons.add(new HudButton("mp", "MP", potX, hpY + potR * 2.25f, potR, Color.argb(170, 45, 95, 210), KeyEvent.KEYCODE_Q, 0, false, false));
+        buttons.add(new HudButton("anti", "ANTIDOTE", potX, hpY + potR * 4.5f, potR, Color.argb(170, 45, 165, 75), KeyEvent.KEYCODE_C, 0, false, false));
+
+        loadSavedPositions();
+    }
+
+    private int getClassColor() {
+        if (currentClassTheme == 0) return Color.argb(175, 200, 45, 45);
+        if (currentClassTheme == 1) return Color.argb(175, 40, 165, 75);
+        return Color.argb(175, 45, 110, 215);
+    }
+
+    private String getClassLabel() {
+        return currentClassTheme == 0 ? "WAR" : (currentClassTheme == 1 ? "CON" : "WIZ");
+    }
+
+    private void cycleClassTheme() {
+        currentClassTheme = (currentClassTheme + 1) % 3;
+        int newColor = getClassColor();
+        if (classThemeBtn != null) classThemeBtn.label = getClassLabel();
+        for (HudButton b : buttons) {
+            if (b.isClassThemed) b.color = newColor;
+        }
+    }
+
+    private String getSetLabel() {
+        return currentSkillSet == 1 ? "SET: I" : (currentSkillSet == 2 ? "SET: II" : "SET: III");
+    }
+
+    private void cycleSkillSet() {
+        currentSkillSet = (currentSkillSet % 3) + 1;
+        if (setCycleBtn != null) setCycleBtn.label = getSetLabel();
+        int fKey = (currentSkillSet == 1) ? KeyEvent.KEYCODE_F1 : (currentSkillSet == 2) ? KeyEvent.KEYCODE_F2 : KeyEvent.KEYCODE_F3;
+        SDLActivity.onNativeKeyDown(fKey);
+        SDLActivity.onNativeKeyUp(fKey);
+    }
+
+    private void sendMouse(int action, int sdlButton, float x, float y) {
+        float w = Math.max(1f, getWidth());
+        float h = Math.max(1f, getHeight());
+        cursorX = Math.max(0f, Math.min(w, x));
+        cursorY = Math.max(0f, Math.min(h, y));
+        float targetW = (SDLActivity.mSurface != null && SDLActivity.mSurface.getWidth() > 0) ? SDLActivity.mSurface.getWidth() : w;
+        float targetH = (SDLActivity.mSurface != null && SDLActivity.mSurface.getHeight() > 0) ? SDLActivity.mSurface.getHeight() : h;
+        SDLActivity.onNativeMouse(sdlButton, action, cursorX * (targetW / w), cursorY * (targetH / h), false);
+    }
+
+    private void updateAnalogMovement(float touchX, float touchY, boolean isDownEvent) {
+        float dx = touchX - stickBaseX;

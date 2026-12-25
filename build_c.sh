@@ -51,8 +51,6 @@ if os.path.isfile("maps.go"):
   ms = open("maps.go").read()
   if '"unsafe"' not in ms:
     ms = ms.replace("import (", 'import (\n\t"unsafe"', 1)
-  if "legacy/common/cryptfile" not in ms:
-    ms = ms.replace("import (", 'import (\n\t"https://github.com"', 1)
   ms2 = ms.replace(
     "legacy.Nox_server_mapRWWallMap_429B20",
     "func(*cryptfile.CryptFile, unsafe.Pointer) error { return nil }"

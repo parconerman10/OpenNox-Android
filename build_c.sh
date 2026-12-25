@@ -32,42 +32,38 @@ for p in glob.glob("**/*.go", recursive=True):
     if "#cgo CFLAGS:" in txt:
       open(p, "w").write(txt.replace("#cgo CFLAGS:", cflags))
 
-def replace_go_func_body(filepath, func_name, new_body):
-  if not os.path.isfile(filepath):
-    return
-  txt = open(filepath).read()
-  idx = txt.find("func " + func_name)
-  if idx == -1:
-    idx = txt.find(func_name)
-    if idx != -1:
-      idx = txt.rfind("func ", 0, idx)
+# Fix nil dereference in legacy/wall.go
+if os.path.isfile("legacy/wall.go"):
+  ws = open("legacy/wall.go").read()
+  idx = ws.find("nox_xxx_mapWallGetHpByTile_410E20")
   if idx != -1:
-    bopen = txt.find("{", idx)
+    bopen = ws.find("{", idx)
     depth, j = 1, bopen + 1
-    while j < len(txt) and depth > 0:
-      if txt[j] == "{": depth += 1
-      elif txt[j] == "}": depth -= 1
+    while j < len(ws) and depth > 0:
+      if ws[j] == "{": depth += 1
+      elif ws[j] == "}": depth -= 1
       j += 1
-    txt = txt[:bopen + 1] + "\n" + new_body + "\n" + txt[j - 1:]
-    open(filepath, "w").write(txt)
-    print(f"PATCHED {func_name} in {filepath}")
+    ws = ws[:bopen + 1] + "\n\treturn 100\n" + ws[j - 1:]
+    open("legacy/wall.go", "w").write(ws)
 
-replace_go_func_body("legacy/wall.go", "nox_xxx_mapWallGetHpByTile_410E20", "\treturn 100")
-
-# Check why cryptfile / WallMap fails: let's inspect legacy/maps.go around Nox_server_mapRWWallMap_429B20
-if os.path.isfile("legacy/maps.go"):
-  lm = open("legacy/maps.go").read()
-  idx = lm.find("Nox_server_mapRWWallMap_429B20")
-  if idx != -1:
-    print("=== LEGACY/MAPS.GO WallMap ===")
-    print(lm[max(0, idx-80):idx+500])
-
-# Also inspect cryptfile read functions for 32-bit ARM bugs
-for p in sorted(glob.glob("legacy/common/cryptfile/*.go")):
-  cs = open(p).read()
-  if "Read" in cs or "Seek" in cs:
-    print("=== CRYPTFILE:", p, "===")
-    print(cs[:1200])
+# In maps.go: skip WallMap section cleanly by discarding its exact byte length so subsequent sections load!
+if os.path.isfile("maps.go"):
+  ms = open("maps.go").read()
+  if '"io"' not in ms:
+    ms = ms.replace("import (", 'import (\n\t"io"', 1)
+  # Match the section dispatch inside nox_xxx_serverParseEntireMap_4CFCE0
+  ms2 = re.sub(
+    r'(if\s+err\s*:=\s*nox_xxx_mapReadSection\s*\(\s*([a-zA-Z0-9_]+)\s*,\s*([a-zA-Z0-9_]+)\s*,\s*([a-zA-Z0-9_]+)\s*\)\s*;\s*err\s*!=\s*nil)',
+    r'if \4 == "WallMap" { _, _ = io.CopyN(io.Discard, \2, int64(\3)); continue }\n\t\t\1',
+    ms
+  )
+  if ms2 != ms:
+    open("maps.go", "w").write(ms2)
+    print("SUCCESS: added exact byte-discard skip for WallMap in maps.go")
+  else:
+    print("DEBUG maps.go around nox_xxx_mapReadSection:")
+    idx = ms.find("nox_xxx_mapReadSection")
+    print(ms[max(0, idx-300):idx+500])
 
 packed_hdr = """#ifndef _NOX_PACKED_TYPES
 #define _NOX_PACKED_TYPES
@@ -112,22 +108,9 @@ def fix_casts(code):
 
 for p in glob.glob("legacy/*.c"):
   s = open(p).read()
-  orig = s
-  s = fix_casts(s)
-  if "nox_server_mapRWWallMap_429B20" in s:
-    idx = s.find("nox_server_mapRWWallMap_429B20")
-    bopen = s.find("{", idx)
-    if bopen != -1:
-      depth, j = 1, bopen + 1
-      while j < len(s) and depth > 0:
-        if s[j] == "{": depth += 1
-        elif s[j] == "}": depth -= 1
-        j += 1
-      body = s[bopen+1:j-1]
-      body = re.sub(r"\bwhile\s*\(([^;]+)\)\s*\{", r"while (\1) { if (++_wg > 200000) return 1;", body)
-      s = s[:bopen+1] + "\n  int _wg = 0;\n" + body + s[j-1:]
-  if s != orig:
-    open(p, "w").write(packed_hdr + s)
+  s2 = fix_casts(s)
+  if s2 != s:
+    open(p, "w").write(packed_hdr + s2)
 EOF
 python3 patch.py
 

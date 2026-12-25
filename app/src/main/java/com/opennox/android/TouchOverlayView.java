@@ -5,6 +5,8 @@ import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.os.SystemClock;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -54,15 +56,25 @@ public class TouchOverlayView extends View {
     private int currentSkillSet = 1, currentClassTheme = 0;
     private int stickPointerId = -1, aimPointerId = -1;
     private float stickBaseX, stickBaseY, stickBaseR, stickKnobX, stickKnobY, cursorX, cursorY;
-    private boolean keyUpHeld, keyDownHeld, keyLeftHeld, keyRightHeld;
+    private float walkTargetX, walkTargetY;
 
     private final Paint circlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
+    private final Runnable walkLoop = new Runnable() {
+        @Override
+        public void run() {
+            if (stickActive && hudVisible && !editMode) {
+                dispatchDirectMouse(MotionEvent.ACTION_MOVE, SDL_BTN_RIGHT, walkTargetX, walkTargetY);
+                postDelayed(this, 33);
+            }
+        }
+    };
+
     public TouchOverlayView(Context context) {
         super(context);
-        prefs = context.getSharedPreferences("nox_hud_prefs_v6", Context.MODE_PRIVATE);
+        prefs = context.getSharedPreferences("nox_hud_prefs_v7", Context.MODE_PRIVATE);
         strokePaint.setStyle(Paint.Style.STROKE);
         strokePaint.setStrokeWidth(3.5f);
         textPaint.setColor(Color.WHITE);
@@ -84,20 +96,13 @@ public class TouchOverlayView extends View {
         invalidate();
     }
 
-    private void releaseDirKeys() {
-        if (keyUpHeld) { SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_DPAD_UP); keyUpHeld = false; }
-        if (keyDownHeld) { SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_DPAD_DOWN); keyDownHeld = false; }
-        if (keyLeftHeld) { SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_DPAD_LEFT); keyLeftHeld = false; }
-        if (keyRightHeld) { SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_DPAD_RIGHT); keyRightHeld = false; }
-    }
-
     private void releaseAllInputs() {
-        releaseDirKeys();
+        removeCallbacks(walkLoop);
         for (HudButton b : activePointers.values()) {
             b.pressed = false;
             if (b.keyCode != 0) SDLActivity.onNativeKeyUp(b.keyCode);
-            if (b.sdlMouseBtn != 0) sendMouse(MotionEvent.ACTION_UP, b.sdlMouseBtn, cursorX, cursorY);
-            if (b.alsoLeftClick) sendMouse(MotionEvent.ACTION_UP, SDL_BTN_LEFT, cursorX, cursorY);
+            if (b.sdlMouseBtn != 0) dispatchDirectMouse(MotionEvent.ACTION_UP, b.sdlMouseBtn, cursorX, cursorY);
+            if (b.alsoLeftClick) dispatchDirectMouse(MotionEvent.ACTION_UP, SDL_BTN_LEFT, cursorX, cursorY);
         }
         activePointers.clear();
         if (stickActive) {
@@ -105,7 +110,7 @@ public class TouchOverlayView extends View {
             stickPointerId = -1;
             stickKnobX = stickBaseX;
             stickKnobY = stickBaseY;
-            sendMouse(MotionEvent.ACTION_UP, SDL_BTN_RIGHT, cursorX, cursorY);
+            dispatchDirectMouse(MotionEvent.ACTION_UP, SDL_BTN_RIGHT, walkTargetX, walkTargetY);
         }
         aimPointerId = -1;
     }
@@ -137,8 +142,8 @@ public class TouchOverlayView extends View {
         super.onSizeChanged(w, h, oldw, oldh);
         buttons.clear();
         float unit = Math.min(w, h);
-        cursorX = w * 0.5f;
-        cursorY = h * 0.5f;
+        cursorX = walkTargetX = w * 0.5f;
+        cursorY = walkTargetY = h * 0.5f;
 
         stickBaseR = unit * 0.145f;
         stickBaseX = stickBaseR + unit * 0.08f;
@@ -167,7 +172,7 @@ public class TouchOverlayView extends View {
         buttons.add(new HudButton("move", "MOVE", atkX, atkY - atkR - smallActionR - unit * 0.028f, smallActionR, getClassColor(), 0, SDL_BTN_RIGHT, false, true));
 
         float spR = unit * 0.065f;
-        int[] spellKeys = {KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_F, KeyEvent.KEYCODE_G};
+        int spellKeys = {KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_F, KeyEvent.KEYCODE_G};
         float ringRadius = atkR + smallActionR * 1.95f + spR * 1.15f;
         for (int i = 0; i < 5; i++) {
             double angle = Math.toRadians(180 - (i * 22));
@@ -219,7 +224,9 @@ public class TouchOverlayView extends View {
         SDLActivity.onNativeKeyUp(fKey);
     }
 
-    private void sendMouse(int action, int sdlButton, float x, float y) {
+    private void dispatchDirectMouse(int action, int sdlButton, float x, float y) {
         float w = Math.max(1f, getWidth());
         float h = Math.max(1f, getHeight());
         cursorX = Math.max(0f, Math.min(w, x));
+        cursorY = Math.max(0f, Math.min(h, y));
+

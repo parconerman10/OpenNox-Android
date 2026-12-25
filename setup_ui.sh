@@ -20,38 +20,19 @@ cat << 'EOF' > app/src/main/res/values/strings.xml
 </resources>
 EOF
 
-cat << 'EOF' > app/src/main/AndroidManifest.xml
-<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://android.com"
-    xmlns:tools="http://android.com">
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
-    <uses-feature android:glEsVersion="0x00030000" android:required="true" />
-    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-    <application
-        android:allowBackup="true"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="NOX REVIVE MOBILE"
-        android:requestLegacyExternalStorage="true"
-        android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
-        tools:replace="android:icon,android:roundIcon,android:label,android:theme">
-        <activity
-            android:name=".MainActivity"
-            android:label="NOX REVIVE MOBILE"
-            android:screenOrientation="sensorLandscape"
-            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-    </application>
-</manifest>
-EOF
+# Patch existing valid AndroidManifest.xml safely without touching XML namespaces!
+python3 - << 'PY'
+import re
+p = "app/src/main/AndroidManifest.xml"
+s = open(p).read()
+s = re.sub(r'android:label="[^"]*"', 'android:label="NOX REVIVE MOBILE"', s)
+if "android:icon=" not in s:
+  s = s.replace("<application", '<application android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"', 1)
+else:
+  s = re.sub(r'android:icon="[^"]*"', 'android:icon="@mipmap/ic_launcher"', s)
+  s = re.sub(r'android:roundIcon="[^"]*"', 'android:roundIcon="@mipmap/ic_launcher_round"', s)
+open(p, "w").write(s)
+PY
 
 mkdir -p app/src/main/java/com/opennox/android
 
@@ -236,3 +217,26 @@ public class MainActivity extends SDLActivity {
         mode2ControlsBtn.setBackgroundColor(Color.argb(170, 25, 25, 25));
         mode2ControlsBtn.setPadding(24, 10, 24, 10);
 
+        editHudBtn = new TextView(this);
+        editHudBtn.setText("EDIT");
+        editHudBtn.setTextColor(Color.YELLOW);
+        editHudBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        editHudBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        editHudBtn.setBackgroundColor(Color.argb(175, 45, 35, 10));
+        editHudBtn.setPadding(22, 10, 22, 10);
+        editHudBtn.setVisibility(View.GONE);
+
+        keyboardBtn = new TextView(this);
+        keyboardBtn.setText("ABC");
+        keyboardBtn.setTextColor(Color.CYAN);
+        keyboardBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        keyboardBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        keyboardBtn.setBackgroundColor(Color.argb(175, 15, 35, 45));
+        keyboardBtn.setPadding(22, 10, 22, 10);
+
+        LinearLayout.LayoutParams itemMargin = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        itemMargin.leftMargin = 10;
+
+        topBar.addView(mode1TouchBtn);

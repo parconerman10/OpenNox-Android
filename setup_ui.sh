@@ -646,4 +646,19 @@ public class TouchOverlayView extends View {
             canvas.drawCircle(b.cx, b.cy, b.radius, strokePaint);
             textPaint.setColor(b.pressed ? Color.BLACK : Color.WHITE);
             float tSize = b.label.length() > 5 ? b.radius * 0.30f : (b.label.length() > 3 ? b.radius * 0.36f : b.radius * 0.46f);
+            textPaint.setTextSize(tSize);
+            canvas.drawText(b.label, b.cx, b.cy - ((textPaint.descent() + textPaint.ascent()) / 2f), textPaint);
+        }
+    }
+}
+EOF
+
+python3 -c '
+lb, rb = chr(91), chr(93)
+tag_arr = "_" + "_ARR_" + "_"
+tag_idx = "_" + "_IDX_" + "_"
+for p in ("app/src/main/java/com/opennox/android/MainActivity.java", "app/src/main/java/com/opennox/android/TouchOverlayView.java"):
+    s = open(p).read().replace(tag_arr, lb + rb).replace(tag_idx, lb + "i" + rb)
+    open(p, "w").write(s)
+'
 

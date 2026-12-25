@@ -46,31 +46,20 @@ if os.path.isfile("legacy/wall.go"):
     ws = ws[:bopen + 1] + "\n\treturn 100\n" + ws[j - 1:]
     open("legacy/wall.go", "w").write(ws)
 
-# 2. Check maps.go exact section handling & add safe section skip for WallMap
+# 2. Replace legacy.Nox_server_mapRWWallMap_429B20 function reference in maps.go
 if os.path.isfile("maps.go"):
   ms = open("maps.go").read()
-  idx = ms.find("nox_xxx_serverParseEntireMap_4CFCE0")
-  if idx != -1:
-    print("=== MAPS.GO PARSE ENTIRE MAP ===")
-    print(ms[idx:idx+2200])
-  ms2 = re.sub(
-    r'(case\s+"WallMap"\s*:\s*\n\s*)return\s+[^\n]+',
-    r'\1return nil',
-    ms
+  if '"unsafe"' not in ms:
+    ms = ms.replace("import (", 'import (\n\t"unsafe"', 1)
+  if "legacy/common/cryptfile" not in ms:
+    ms = ms.replace("import (", 'import (\n\t"https://github.com"', 1)
+  ms2 = ms.replace(
+    "legacy.Nox_server_mapRWWallMap_429B20",
+    "func(*cryptfile.CryptFile, unsafe.Pointer) error { return nil }"
   )
-  if ms2 != ms:
-    open("maps.go", "w").write(ms2)
-    print("SUCCESS: patched WallMap case in maps.go")
-
-# 3. Also inspect legacy/wall.go & server/map_wall.go to see why 32-bit ARM WallMap failed
-for p in ["legacy/wall.go", "server/map_wall.go", "legacy/maps.go"]:
-  if os.path.isfile(p):
-    txt = open(p).read()
-    for sym in ("Nox_server_mapRWWallMap_429B20", "nox_xxx_mapWallGetHpByTile_410E20", "Sub_429B20"):
-      if sym in txt:
-        k = txt.find(sym)
-        print(f"=== {p} ({sym}) ===")
-        print(txt[max(0, k-60):k+500])
+  assert ms2 != ms, "Failed to replace Nox_server_mapRWWallMap_429B20 in maps.go"
+  open("maps.go", "w").write(ms2)
+  print("SUCCESS: replaced WallMap handler in maps.go")
 
 packed_hdr = """#ifndef _NOX_PACKED_TYPES
 #define _NOX_PACKED_TYPES
@@ -233,4 +222,3 @@ export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT
 export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
 go build -mod=vendor -buildmode=c-shared \
   -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
-

@@ -46,18 +46,6 @@ if os.path.isfile("legacy/wall.go"):
     ws = ws[:bopen + 1] + "\n\treturn 100\n" + ws[j - 1:]
     open("legacy/wall.go", "w").write(ws)
 
-# Print exact WallMap C function & cryptfile Go functions to locate the 32-bit ARM bug
-for p in glob.glob("legacy/*.c"):
-  s = open(p).read()
-  if "nox_server_mapRWWallMap_429B20" in s:
-    idx = s.find("nox_server_mapRWWallMap_429B20")
-    print(f"=== {p} nox_server_mapRWWallMap_429B20 ===")
-    print(s[idx:idx+2500])
-
-for p in sorted(glob.glob("legacy/common/cryptfile/*.go")):
-  print(f"=== {p} ===")
-  print(open(p).read()[:2500])
-
 packed_hdr = """#ifndef _NOX_PACKED_TYPES
 #define _NOX_PACKED_TYPES
 #include <stdint.h>
@@ -80,6 +68,14 @@ type_map = {
 }
 pat = re.compile(r"\*\(\s*(uint64_t|int64_t|unsigned long long|long long|double|float|uint32_t|unsigned int|unsigned long|int32_t|int|long|uint16_t|unsigned short|int16_t|short)\s*\*\s*\)\s*\(")
 
+mem_map = {
+  "getMemU64Ptr": "_u64", "getMemI64Ptr": "_u64",
+  "getMemDoublePtr": "_f64", "getMemFloatPtr": "_f32",
+  "getMemU32Ptr": "_u32", "getMemI32Ptr": "_s32",
+  "getMemU16Ptr": "_u16", "getMemI16Ptr": "_s16",
+}
+mem_pat = re.compile(r"\*\s*(getMem(?:U64|I64|Double|Float|U32|I32|U16|I16)Ptr)\s*\(")
+
 def fix_casts(code):
   out, i, n = [], 0, len(code)
   while i < n:
@@ -99,9 +95,29 @@ def fix_casts(code):
     i = j
   return "".join(out)
 
+def fix_mem_ptrs(code):
+  out, i, n = [], 0, len(code)
+  while i < n:
+    m = mem_pat.search(code, i)
+    if not m:
+      out.append(code[i:])
+      break
+    out.append(code[i:m.start()])
+    fn = m.group(1)
+    tname = mem_map[fn]
+    j, depth = m.end(), 1
+    while j < n and depth > 0:
+      if code[j] == '(': depth += 1
+      elif code[j] == ')': depth -= 1
+      j += 1
+    inner = fix_mem_ptrs(code[m.end():j-1])
+    out.append(f"((({tname}*)({fn}({inner})))->v)")
+    i = j
+  return "".join(out)
+
 for p in glob.glob("legacy/*.c"):
   s = open(p).read()
-  s2 = fix_casts(s)
+  s2 = fix_mem_ptrs(fix_casts(s))
   if s2 != s:
     open(p, "w").write(packed_hdr + s2)
 EOF

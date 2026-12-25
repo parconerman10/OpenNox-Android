@@ -468,4 +468,182 @@ public class TouchOverlayView extends View {
         if (classThemeBtn != null) classThemeBtn.label = getClassLabel();
         for (HudButton b : buttons) if (b.isClassThemed) b.color = newColor;
     }
+    private String getSetLabel() { return currentSkillSet == 1 ? "SET: I" : (currentSkillSet == 2 ? "SET: II" : "SET: III"); }
+
+    private void cycleSkillSet() {
+        currentSkillSet = (currentSkillSet % 3) + 1;
+        if (setCycleBtn != null) setCycleBtn.label = getSetLabel();
+        int fKey = (currentSkillSet == 1) ? KeyEvent.KEYCODE_F1 : (currentSkillSet == 2) ? KeyEvent.KEYCODE_F2 : KeyEvent.KEYCODE_F3;
+        SDLActivity.onNativeKeyDown(fKey);
+        SDLActivity.onNativeKeyUp(fKey);
+    }
+
+    private void sendMenuMouse(int action, int sdlButton, float x, float y) {
+        float w = Math.max(1f, getWidth()), h = Math.max(1f, getHeight());
+        cursorX = Math.max(0f, Math.min(w, x));
+        cursorY = Math.max(0f, Math.min(h, y));
+        float surfW = (SDLActivity.mSurface != null && SDLActivity.mSurface.getWidth() > 0) ? SDLActivity.mSurface.getWidth() : w;
+        float surfH = (SDLActivity.mSurface != null && SDLActivity.mSurface.getHeight() > 0) ? SDLActivity.mSurface.getHeight() : h;
+        SDLActivity.onNativeMouse(sdlButton, action, cursorX * (surfW / w), cursorY * (surfH / h), false);
+    }
+
+    private void updateAnalogStick(float touchX, float touchY, boolean isDown) {
+        float dx = touchX - stickBaseX, dy = touchY - stickBaseY;
+        float dist = (float) Math.hypot(dx, dy);
+        if (dist > stickBaseR && dist > 0f) {
+            stickKnobX = stickBaseX + (dx / dist) * stickBaseR;
+            stickKnobY = stickBaseY + (dy / dist) * stickBaseR;
+            stickPower = 1f;
+        } else {
+            stickKnobX = touchX; stickKnobY = touchY;
+            stickPower = (stickBaseR > 0f) ? (dist / stickBaseR) : 0f;
+        }
+        if (dist > 1f) { stickNormX = dx / dist; stickNormY = dy / dist; }
+
+        if (isDown) SDLActivity.onNativeMouse(SDL_BTN_RIGHT, MotionEvent.ACTION_DOWN, stickNormX * 45f, stickNormY * 45f, true);
+        else if (stickPower > 0.12f) SDLActivity.onNativeMouse(SDL_BTN_RIGHT, MotionEvent.ACTION_MOVE, stickNormX * 28f * stickPower, stickNormY * 28f * stickPower, true);
+
+        boolean wantUp = (stickPower > 0.22f) && (stickNormY < -0.35f);
+        boolean wantDown = (stickPower > 0.22f) && (stickNormY > 0.35f);
+        boolean wantLeft = (stickPower > 0.22f) && (stickNormX < -0.35f);
+        boolean wantRight = (stickPower > 0.22f) && (stickNormX > 0.35f);
+
+        if (wantUp != upHeld) { if (wantUp) SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_DPAD_UP); else SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_DPAD_UP); upHeld = wantUp; }
+        if (wantDown != downHeld) { if (wantDown) SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_DPAD_DOWN); else SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_DPAD_DOWN); downHeld = wantDown; }
+        if (wantLeft != leftHeld) { if (wantLeft) SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_DPAD_LEFT); else SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_DPAD_LEFT); leftHeld = wantLeft; }
+        if (wantRight != rightHeld) { if (wantRight) SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT); else SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_DPAD_RIGHT); rightHeld = wantRight; }
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        int idx = event.getActionIndex();
+        int pid = event.getPointerId(idx);
+        float x = event.getX(idx), y = event.getY(idx);
+
+        if (!hudVisible) {
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) sendMenuMouse(MotionEvent.ACTION_MOVE, 0, x, y);
+            else if (action == MotionEvent.ACTION_UP) {
+                sendMenuMouse(MotionEvent.ACTION_MOVE, 0, x, y);
+                sendMenuMouse(MotionEvent.ACTION_DOWN, SDL_BTN_LEFT, x, y);
+                sendMenuMouse(MotionEvent.ACTION_UP, SDL_BTN_LEFT, x, y);
+            }
+            return true;
+        }
+
+        if (editMode) {
+            if (action == MotionEvent.ACTION_DOWN) {
+                float sdx = x - stickBaseX, sdy = y - stickBaseY;
+                if (sdx * sdx + sdy * sdy <= stickBaseR * stickBaseR * 1.2f) { draggingStick = true; return true; }
+                for (int i = buttons.size() - 1; i >= 0; i--) {
+                    if (buttons.get(i).contains(x, y)) { draggingButton = buttons.get(i); return true; }
+                }
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                if (draggingStick) { stickBaseX = stickKnobX = x; stickBaseY = stickKnobY = y; invalidate(); }
+                else if (draggingButton != null) { draggingButton.cx = x; draggingButton.cy = y; invalidate(); }
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                draggingStick = false; draggingButton = null;
+            }
+            return true;
+        }
+
+        switch (action) {
+            case MotionEvent.ACTION_DOWN:
+            case MotionEvent.ACTION_POINTER_DOWN: {
+                for (int i = buttons.size() - 1; i >= 0; i--) {
+                    HudButton b = buttons.get(i);
+                    if (b.contains(x, y)) {
+                        b.pressed = true;
+                        activePointers.put(pid, b);
+                        if (b == classThemeBtn) cycleClassTheme();
+                        else if (b == setCycleBtn) cycleSkillSet();
+                        else {
+                            if (b.keyCode != 0) SDLActivity.onNativeKeyDown(b.keyCode);
+                            if (b.sdlMouseBtn != 0) SDLActivity.onNativeMouse(b.sdlMouseBtn, MotionEvent.ACTION_DOWN, 0f, 0f, true);
+                            if (b.alsoLeftClick) SDLActivity.onNativeMouse(SDL_BTN_LEFT, MotionEvent.ACTION_DOWN, 0f, 0f, true);
+                        }
+                        invalidate();
+                        return true;
+                    }
+                }
+                float sdx = x - stickBaseX, sdy = y - stickBaseY;
+                if (stickPointerId == -1 && (sdx * sdx + sdy * sdy <= stickBaseR * stickBaseR * 1.8f)) {
+                    stickPointerId = pid; stickActive = true;
+                    updateAnalogStick(x, y, true);
+                    removeCallbacks(walkLoop);
+                    postDelayed(walkLoop, 25);
+                    invalidate();
+                    return true;
+                }
+                if (aimPointerId == -1) { aimPointerId = pid; lastAimX = x; lastAimY = y; }
+                break;
+            }
+            case MotionEvent.ACTION_MOVE: {
+                for (int i = 0; i < event.getPointerCount(); i++) {
+                    int p = event.getPointerId(i);
+                    if (p == stickPointerId) { updateAnalogStick(event.getX(i), event.getY(i), false); invalidate(); }
+                    else if (p == aimPointerId) {
+                        float nx = event.getX(i), ny = event.getY(i);
+                        SDLActivity.onNativeMouse(0, MotionEvent.ACTION_MOVE, nx - lastAimX, ny - lastAimY, true);
+                        lastAimX = nx; lastAimY = ny;
+                    }
+                }
+                break;
+            }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_POINTER_UP:
+            case MotionEvent.ACTION_CANCEL: {
+                HudButton b = activePointers.remove(pid);
+                if (b != null) {
+                    b.pressed = false;
+                    if (b.keyCode != 0) SDLActivity.onNativeKeyUp(b.keyCode);
+                    if (b.sdlMouseBtn != 0) SDLActivity.onNativeMouse(b.sdlMouseBtn, MotionEvent.ACTION_UP, 0f, 0f, true);
+                    if (b.alsoLeftClick) SDLActivity.onNativeMouse(SDL_BTN_LEFT, MotionEvent.ACTION_UP, 0f, 0f, true);
+                    invalidate();
+                }
+                if (pid == stickPointerId) {
+                    stickPointerId = -1; stickActive = false; stickPower = 0f;
+                    removeCallbacks(walkLoop); releaseDirKeys();
+                    stickKnobX = stickBaseX; stickKnobY = stickBaseY;
+                    SDLActivity.onNativeMouse(SDL_BTN_RIGHT, MotionEvent.ACTION_UP, 0f, 0f, true);
+                    invalidate();
+                }
+                if (pid == aimPointerId) {
+                    aimPointerId = -1;
+                    if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
+                        SDLActivity.onNativeMouse(SDL_BTN_LEFT, MotionEvent.ACTION_DOWN, 0f, 0f, true);
+                        SDLActivity.onNativeMouse(SDL_BTN_LEFT, MotionEvent.ACTION_UP, 0f, 0f, true);
+                    }
+                }
+                break;
+            }
+        }
+        return true;
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        if (!hudVisible) return;
+
+        circlePaint.setColor(Color.argb(85, 255, 255, 255));
+        strokePaint.setColor(editMode ? Color.YELLOW : getClassColor());
+        canvas.drawCircle(stickBaseX, stickBaseY, stickBaseR, circlePaint);
+        canvas.drawCircle(stickBaseX, stickBaseY, stickBaseR, strokePaint);
+
+        circlePaint.setColor(getClassColor());
+        canvas.drawCircle(stickKnobX, stickKnobY, stickBaseR * 0.45f, circlePaint);
+        strokePaint.setColor(Color.WHITE);
+        canvas.drawCircle(stickKnobX, stickKnobY, stickBaseR * 0.45f, strokePaint);
+
+        textPaint.setTextSize(stickBaseR * 0.24f);
+        canvas.drawText("MOVE / AIM", stickBaseX, stickBaseY + stickBaseR + 24f, textPaint);
+
+        for (HudButton b : buttons) {
+            circlePaint.setColor(b.pressed ? Color.argb(225, 255, 255, 255) : b.color);
+            canvas.drawCircle(b.cx, b.cy, b.radius, circlePaint);
+            strokePaint.setColor(editMode ? Color.YELLOW : Color.argb(200, 255, 255, 255));
+            canvas.drawCircle(b.cx, b.cy, b.radius, strokePaint);
+            textPaint.setColor(b.pressed ? Color.BLACK : Color.WHITE);
+            float tSize = b.label.length() > 5 ? b.radius * 0.30f : (b.label.length() > 3 ? b.radius * 0.36f : b.radius * 0.46f);
 

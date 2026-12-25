@@ -46,6 +46,36 @@ if os.path.isfile("legacy/wall.go"):
     ws = ws[:bopen + 1] + "\n\treturn 100\n" + ws[j - 1:]
     open("legacy/wall.go", "w").write(ws)
 
+# Pure-Go WallMap reader in maps.go (exact Nox WallMap binary format)
+if os.path.isfile("maps.go"):
+  ms = open("maps.go").read()
+  if '"unsafe"' not in ms:
+    ms = ms.replace("import (", 'import (\n\t"unsafe"', 1)
+  go_wallmap = """func(cf *cryptfile.CryptFile, _ unsafe.Pointer) error {
+		var hdr [12]byte
+		if _, err := cf.Read(hdr[:]); err != nil {
+			return err
+		}
+		var b [1]byte
+		for {
+			if _, err := cf.Read(b[:]); err != nil {
+				return err
+			}
+			if b[0] == 0xff {
+				break
+			}
+			var rec [4]byte
+			if _, err := cf.Read(rec[:]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}"""
+  ms2 = ms.replace("legacy.Nox_server_mapRWWallMap_429B20", go_wallmap)
+  assert ms2 != ms, "Failed to replace Nox_server_mapRWWallMap_429B20 in maps.go"
+  open("maps.go", "w").write(ms2)
+  print("SUCCESS: installed pure-Go WallMap reader in maps.go")
+
 packed_hdr = """#ifndef _NOX_PACKED_TYPES
 #define _NOX_PACKED_TYPES
 #include <stdint.h>

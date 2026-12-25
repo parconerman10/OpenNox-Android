@@ -197,6 +197,7 @@ jobs:
           printf 'pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }\nrootProject.name = "OpenNox"\ninclude ":app"\n' > settings.gradle
           printf 'plugins { id "com.android.application" version "8.2.2" apply false }\n' > build.gradle
           printf 'plugins { id "com.android.application" }\nandroid { namespace "com.opennox.android"; compileSdk 34; defaultConfig { applicationId "com.opennox.android"; minSdk 24; targetSdk 34; versionCode 1; versionName "1.0"; ndk { abiFilters "armeabi-v7a" } }; compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }; sourceSets { main { jniLibs.srcDirs = ["src/main/jniLibs"] } } }\ndependencies {}\n' > app/build.gradle
+          bash setup_ui.sh
           gradle wrapper --gradle-version 8.5 && chmod +x ./gradlew && ./gradlew assembleDebug
           find app/build/outputs/apk -name "*.apk" -exec cp {} apk_out/ \;
       - uses: actions/upload-artifact@v4

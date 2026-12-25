@@ -210,4 +210,3 @@ public class MainActivity extends SDLActivity {
             editHudBtn.setVisibility(View.GONE);
             mode1TouchBtn.setTextColor(Color.BLACK);
             mode1TouchBtn.setBackgroundColor(Color.argb(220, 255, 215, 80));
-            mode2ControlsBtn.setTextColor(Color.WHITE);

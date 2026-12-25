@@ -46,24 +46,25 @@ if os.path.isfile("legacy/wall.go"):
     ws = ws[:bopen + 1] + "\n\treturn 100\n" + ws[j - 1:]
     open("legacy/wall.go", "w").write(ws)
 
-# In maps.go: skip WallMap section cleanly by discarding its exact byte length so subsequent sections load!
-if os.path.isfile("maps.go"):
-  ms = open("maps.go").read()
-  if '"io"' not in ms:
-    ms = ms.replace("import (", 'import (\n\t"io"', 1)
-  # Match the section dispatch inside nox_xxx_serverParseEntireMap_4CFCE0
-  ms2 = re.sub(
-    r'(if\s+err\s*:=\s*nox_xxx_mapReadSection\s*\(\s*([a-zA-Z0-9_]+)\s*,\s*([a-zA-Z0-9_]+)\s*,\s*([a-zA-Z0-9_]+)\s*\)\s*;\s*err\s*!=\s*nil)',
-    r'if \4 == "WallMap" { _, _ = io.CopyN(io.Discard, \2, int64(\3)); continue }\n\t\t\1',
-    ms
-  )
-  if ms2 != ms:
-    open("maps.go", "w").write(ms2)
-    print("SUCCESS: added exact byte-discard skip for WallMap in maps.go")
-  else:
-    print("DEBUG maps.go around nox_xxx_mapReadSection:")
-    idx = ms.find("nox_xxx_mapReadSection")
-    print(ms[max(0, idx-300):idx+500])
+# Fix 32-bit ARM infinite loop in legacy/maps.go (Nox_server_mapRWWallMap_429B20)
+if os.path.isfile("legacy/maps.go"):
+  lm = open("legacy/maps.go").read()
+  idx = lm.find("Nox_server_mapRWWallMap_429B20")
+  if idx != -1:
+    fn_start = lm.rfind("func ", 0, idx)
+    bopen = lm.find("{", idx)
+    sig = lm[fn_start:bopen]
+    m_arg = re.search(r"\(\s*([a-zA-Z0-9_]+)", sig)
+    cf_var = m_arg.group(1) if m_arg else "a1"
+    depth, j = 1, bopen + 1
+    while j < len(lm) and depth > 0:
+      if lm[j] == "{": depth += 1
+      elif lm[j] == "}": depth -= 1
+      j += 1
+    safe_body = f"\n\tvar b [4096]byte\n\tfor {{\n\t\tn, err := {cf_var}.Read(b[:])\n\t\tif n == 0 || err != nil {{ break }}\n\t}}\n\treturn nil\n"
+    lm = lm[:bopen + 1] + safe_body + lm[j - 1:]
+    open("legacy/maps.go", "w").write(lm)
+    print("SUCCESS: replaced Nox_server_mapRWWallMap_429B20 in legacy/maps.go")
 
 packed_hdr = """#ifndef _NOX_PACKED_TYPES
 #define _NOX_PACKED_TYPES

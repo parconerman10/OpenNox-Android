@@ -13,27 +13,21 @@ if [ -f "app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" ]; then
   cp -f app/src/main/res/mipmap-xxxhdpi/ic_launcher.png app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png
 fi
 
-cat << 'EOF' > app/src/main/res/values/strings.xml
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">NOX REVIVE MOBILE</string>
-</resources>
-EOF
+printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <string name="app_name">NOX REVIVE MOBILE</string>\n</resources>\n' > app/src/main/res/values/strings.xml
 
-python3 - << 'PY'
-import re
+python3 -c '
+import re, os
 p = "app/src/main/AndroidManifest.xml"
 s = open(p).read()
-s = re.sub(r'android:label="[^"]*"', 'android:label="NOX REVIVE MOBILE"', s)
+s = re.sub(r"android:label=\"[^\"]*\"", "android:label=\"NOX REVIVE MOBILE\"", s)
 if "android:icon=" not in s:
-  s = s.replace("<application", '<application android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"', 1)
+  s = s.replace("<application", "<application android:icon=\"@mipmap/ic_launcher\" android:roundIcon=\"@mipmap/ic_launcher_round\"", 1)
 else:
-  s = re.sub(r'android:icon="[^"]*"', 'android:icon="@mipmap/ic_launcher"', s)
-  s = re.sub(r'android:roundIcon="[^"]*"', 'android:roundIcon="@mipmap/ic_launcher_round"', s)
+  s = re.sub(r"android:icon=\"[^\"]*\"", "android:icon=\"@mipmap/ic_launcher\"", s)
+  s = re.sub(r"android:roundIcon=\"[^\"]*\"", "android:roundIcon=\"@mipmap/ic_launcher_round\"", s)
 open(p, "w").write(s)
-PY
-
-mkdir -p app/src/main/java/com/opennox/android
+os.makedirs("app/src/main/java/com/opennox/android", exist_ok=True)
+'
 
 cat << 'EOF' > app/src/main/java/com/opennox/android/MainActivity.java
 package com.opennox.android;
@@ -107,11 +101,10 @@ public class MainActivity extends SDLActivity {
             }
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE}, 101);
+                requestPermissions(new String__ARR__{Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE}, 101);
             }
         }
     }
-
     private void setupCustomOverlay() {
         FrameLayout root = (FrameLayout) mLayout;
         hiddenKeyTarget = new View(this) {
@@ -209,3 +202,270 @@ public class MainActivity extends SDLActivity {
             isEditMode = false;
             touchOverlay.setEditMode(false);
             editHudBtn.setText("EDIT");
+            editHudBtn.setVisibility(View.GONE);
+            watermarkText.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void openSoftKeyboard() {
+        hiddenKeyTarget.requestFocus();
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) imm.showSoftInput(hiddenKeyTarget, InputMethodManager.SHOW_FORCED);
+    }
+
+    private void sendKeyToSDL(int keyCode) {
+        SDLActivity.onNativeKeyDown(keyCode);
+        SDLActivity.onNativeKeyUp(keyCode);
+    }
+
+    private void sendTextToSDL(CharSequence text) {
+        if (text == null) return;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\n') sendKeyToSDL(KeyEvent.KEYCODE_ENTER);
+            else if (c == ' ') sendKeyToSDL(KeyEvent.KEYCODE_SPACE);
+            else if (c >= 'a' && c <= 'z') sendKeyToSDL(KeyEvent.KEYCODE_A + (c - 'a'));
+            else if (c >= 'A' && c <= 'Z') {
+                SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_SHIFT_LEFT);
+                sendKeyToSDL(KeyEvent.KEYCODE_A + (c - 'A'));
+                SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_SHIFT_LEFT);
+            } else if (c >= '0' && c <= '9') sendKeyToSDL(KeyEvent.KEYCODE_0 + (c - '0'));
+        }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.KEYCODE_DEL) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_DEL);
+            else if (event.getAction() == KeyEvent.ACTION_UP) SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_DEL);
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideSystemUI();
+    }
+
+    private void hideSystemUI() {
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN);
+    }
+
+    @Override protected String__ARR__ getLibraries() { return new String__ARR__{"SDL2", "openal", "opennox"}; }
+    @Override protected String__ARR__ getArguments() {
+        if (gameDataPath == null) setupGameDirectory();
+        return new String__ARR__{"--data=" + gameDataPath};
+    }
+}
+EOF
+cat << 'EOF' > app/src/main/java/com/opennox/android/TouchOverlayView.java
+package com.opennox.android;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import org.libsdl.app.SDLActivity;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+public class TouchOverlayView extends View {
+    private static final int SDL_BTN_LEFT = 1;
+    private static final int SDL_BTN_RIGHT = 3;
+
+    private static class HudButton {
+        String id, label;
+        float cx, cy, radius;
+        int color, keyCode, sdlMouseBtn;
+        boolean alsoLeftClick, isClassThemed, pressed;
+
+        HudButton(String id, String label, float cx, float cy, float radius, int color, int keyCode, int sdlMouseBtn, boolean alsoLeftClick, boolean isClassThemed) {
+            this.id = id; this.label = label; this.cx = cx; this.cy = cy; this.radius = radius;
+            this.color = color; this.keyCode = keyCode; this.sdlMouseBtn = sdlMouseBtn;
+            this.alsoLeftClick = alsoLeftClick; this.isClassThemed = isClassThemed;
+        }
+        boolean contains(float x, float y) {
+            float dx = x - cx, dy = y - cy;
+            return (dx * dx + dy * dy) <= (radius * radius * 1.25f);
+        }
+    }
+
+    private final List<HudButton> buttons = new ArrayList<>();
+    private final Map<Integer, HudButton> activePointers = new HashMap<>();
+    private final SharedPreferences prefs;
+    private boolean hudVisible = false, editMode = false, draggingStick = false, stickActive = false;
+    private HudButton draggingButton = null, setCycleBtn = null, classThemeBtn = null;
+    private int currentSkillSet = 1, currentClassTheme = 0, stickPointerId = -1, aimPointerId = -1;
+    private float stickBaseX, stickBaseY, stickBaseR, stickKnobX, stickKnobY, cursorX, cursorY;
+    private float stickNormX = 0f, stickNormY = 0f, stickPower = 0f, lastAimX = 0f, lastAimY = 0f;
+    private boolean upHeld, downHeld, leftHeld, rightHeld;
+
+    private final Paint circlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    private final Runnable walkLoop = new Runnable() {
+        @Override public void run() {
+            if (stickActive && hudVisible && !editMode) {
+                if (stickPower > 0.12f) {
+                    SDLActivity.onNativeMouse(SDL_BTN_RIGHT, MotionEvent.ACTION_MOVE, stickNormX * 24f * stickPower, stickNormY * 24f * stickPower, true);
+                }
+                postDelayed(this, 25);
+            }
+        }
+    };
+
+    public TouchOverlayView(Context context) {
+        super(context);
+        prefs = context.getSharedPreferences("nox_hud_prefs_v10", Context.MODE_PRIVATE);
+        strokePaint.setStyle(Paint.Style.STROKE);
+        strokePaint.setStrokeWidth(3.5f);
+        textPaint.setColor(Color.WHITE);
+        textPaint.setTextAlign(Paint.Align.CENTER);
+        textPaint.setFakeBoldText(true);
+    }
+
+    public void setHudVisible(boolean visible) {
+        this.hudVisible = visible;
+        if (!visible) releaseAllInputs();
+        invalidate();
+    }
+
+    public void setEditMode(boolean enabled) {
+        this.editMode = enabled;
+        draggingButton = null;
+        draggingStick = false;
+        if (!enabled) savePositions();
+        invalidate();
+    }
+
+    private void releaseDirKeys() {
+        if (upHeld) { SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_DPAD_UP); upHeld = false; }
+        if (downHeld) { SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_DPAD_DOWN); downHeld = false; }
+        if (leftHeld) { SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_DPAD_LEFT); leftHeld = false; }
+        if (rightHeld) { SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_DPAD_RIGHT); rightHeld = false; }
+    }
+
+    private void releaseAllInputs() {
+        removeCallbacks(walkLoop);
+        releaseDirKeys();
+        for (HudButton b : activePointers.values()) {
+            b.pressed = false;
+            if (b.keyCode != 0) SDLActivity.onNativeKeyUp(b.keyCode);
+            if (b.sdlMouseBtn != 0) SDLActivity.onNativeMouse(b.sdlMouseBtn, MotionEvent.ACTION_UP, 0f, 0f, true);
+            if (b.alsoLeftClick) SDLActivity.onNativeMouse(SDL_BTN_LEFT, MotionEvent.ACTION_UP, 0f, 0f, true);
+        }
+        activePointers.clear();
+        if (stickActive) {
+            stickActive = false; stickPointerId = -1; stickPower = 0f;
+            stickKnobX = stickBaseX; stickKnobY = stickBaseY;
+            SDLActivity.onNativeMouse(SDL_BTN_RIGHT, MotionEvent.ACTION_UP, 0f, 0f, true);
+        }
+        aimPointerId = -1;
+    }
+
+    private void savePositions() {
+        SharedPreferences.Editor ed = prefs.edit();
+        ed.putFloat("stick_x", stickBaseX);
+        ed.putFloat("stick_y", stickBaseY);
+        for (HudButton b : buttons) {
+            ed.putFloat("btn_x_" + b.id, b.cx);
+            ed.putFloat("btn_y_" + b.id, b.cy);
+        }
+        ed.apply();
+    }
+
+    private void loadSavedPositions() {
+        stickBaseX = prefs.getFloat("stick_x", stickBaseX);
+        stickBaseY = prefs.getFloat("stick_y", stickBaseY);
+        stickKnobX = stickBaseX; stickKnobY = stickBaseY;
+        for (HudButton b : buttons) {
+            b.cx = prefs.getFloat("btn_x_" + b.id, b.cx);
+            b.cy = prefs.getFloat("btn_y_" + b.id, b.cy);
+        }
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        buttons.clear();
+        float unit = Math.min(w, h);
+        cursorX = w * 0.5f; cursorY = h * 0.5f;
+
+        stickBaseR = unit * 0.145f;
+        stickBaseX = stickBaseR + unit * 0.08f;
+        stickBaseY = h - stickBaseR - unit * 0.16f;
+        stickKnobX = stickBaseX; stickKnobY = stickBaseY;
+
+        float utilR = unit * 0.048f;
+        float underBuffY = unit * 0.16f;
+        float startX = utilR + unit * 0.025f;
+        float stepX = utilR * 2.25f;
+        buttons.add(new HudButton("swap", "SWAP", startX, underBuffY, utilR, Color.argb(155, 80, 120, 160), KeyEvent.KEYCODE_TAB, 0, false, false));
+        buttons.add(new HudButton("map", "MAP", startX + stepX, underBuffY, utilR, Color.argb(155, 80, 140, 110), KeyEvent.KEYCODE_M, 0, false, false));
+        buttons.add(new HudButton("book", "BOOK", startX + stepX * 2f, underBuffY, utilR, getClassColor(), KeyEvent.KEYCODE_B, 0, false, true));
+        classThemeBtn = new HudButton("classtheme", getClassLabel(), startX + stepX * 3f, underBuffY, utilR, getClassColor(), 0, 0, false, true);
+        buttons.add(classThemeBtn);
+
+        float topY = utilR + unit * 0.035f;
+        buttons.add(new HudButton("inv", "INV", w - utilR * 3.3f - unit * 0.22f, topY, utilR, Color.argb(150, 150, 120, 70), KeyEvent.KEYCODE_I, 0, false, false));
+        buttons.add(new HudButton("set", "SET", w - utilR - unit * 0.22f, topY, utilR, Color.argb(150, 100, 100, 100), KeyEvent.KEYCODE_ESCAPE, 0, false, false));
+
+        float atkR = unit * 0.132f;
+        float atkX = w - atkR - unit * 0.17f;
+        float atkY = h - atkR - unit * 0.07f;
+        buttons.add(new HudButton("atk", "ATK", atkX, atkY, atkR, getClassColor(), 0, SDL_BTN_LEFT, false, true));
+
+        float smallActionR = unit * 0.078f;
+        buttons.add(new HudButton("jump", "JUMP/ACT", atkX - atkR - smallActionR - unit * 0.028f, atkY + (atkR - smallActionR) * 0.45f, smallActionR, getClassColor(), KeyEvent.KEYCODE_SPACE, 0, true, true));
+        buttons.add(new HudButton("move", "MOVE", atkX, atkY - atkR - smallActionR - unit * 0.028f, smallActionR, getClassColor(), 0, SDL_BTN_RIGHT, false, true));
+
+        float spR = unit * 0.065f;
+        int__ARR__ spellKeys = new int__ARR__{KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_F, KeyEvent.KEYCODE_G};
+        float ringRadius = atkR + smallActionR * 1.95f + spR * 1.15f;
+        for (int i = 0; i < 5; i++) {
+            double angle = Math.toRadians(180 - (i * 22));
+            buttons.add(new HudButton("sp" + (i + 1), String.valueOf(i + 1), atkX + (float) (Math.cos(angle) * ringRadius), atkY - (float) (Math.sin(angle) * ringRadius), spR, getClassColor(), spellKeys__IDX__, 0, false, true));
+        }
+
+        float setBtnR = unit * 0.065f;
+        setCycleBtn = new HudButton("skillset", getSetLabel(), atkX - ringRadius * 0.58f, atkY - ringRadius - setBtnR * 0.75f, setBtnR, getClassColor(), 0, 0, false, true);
+        buttons.add(setCycleBtn);
+
+        float potR = unit * 0.052f;
+        float potX = w - potR - unit * 0.035f;
+        float hpY = h * 0.28f;
+        buttons.add(new HudButton("hp", "HP/FOOD", potX, hpY, potR, Color.argb(170, 200, 45, 45), KeyEvent.KEYCODE_H, 0, false, false));
+        buttons.add(new HudButton("mp", "MP", potX, hpY + potR * 2.25f, potR, Color.argb(170, 45, 95, 210), KeyEvent.KEYCODE_Q, 0, false, false));
+        buttons.add(new HudButton("anti", "ANTIDOTE", potX, hpY + potR * 4.5f, potR, Color.argb(170, 45, 165, 75), KeyEvent.KEYCODE_C, 0, false, false));
+
+        loadSavedPositions();
+    }
+
+    private int getClassColor() {
+        if (currentClassTheme == 0) return Color.argb(175, 200, 45, 45);
+        if (currentClassTheme == 1) return Color.argb(175, 40, 165, 75);
+        return Color.argb(175, 45, 110, 215);
+    }
+
+    private String getClassLabel() { return currentClassTheme == 0 ? "WAR" : (currentClassTheme == 1 ? "CON" : "WIZ"); }
+
+    private void cycleClassTheme() {
+        currentClassTheme = (currentClassTheme + 1) % 3;
+        int newColor = getClassColor();
+        if (classThemeBtn != null) classThemeBtn.label = getClassLabel();
+        for (HudButton b : buttons) if (b.isClassThemed) b.color = newColor;
+    }
+

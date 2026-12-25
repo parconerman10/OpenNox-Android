@@ -46,30 +46,18 @@ if os.path.isfile("legacy/wall.go"):
     ws = ws[:bopen + 1] + "\n\treturn 100\n" + ws[j - 1:]
     open("legacy/wall.go", "w").write(ws)
 
-# 2. Properly skip WallMap section bytes in maps.go using cf.SectionSkip / ReadU64 so subsequent sections align!
+# 2. Skip WallMap cleanly using cf.SectionEnd() so subsequent map sections align!
 if os.path.isfile("maps.go"):
   ms = open("maps.go").read()
-  print("=== MAPS.GO LINES 200-270 ===")
-  for idx, ln in enumerate(ms.splitlines()[199:270], 200):
-    print(f"{idx}: {ln}")
   if '"unsafe"' not in ms:
     ms = ms.replace("import (", 'import (\n\t"unsafe"', 1)
-  # In OpenNox maps.go, each section in the file has a uint64 size right after the section name!
-  # When WallMap is skipped, we must advance cf by reading the section size and discarding those bytes.
-  skip_fn = """func(cf *cryptfile.CryptFile, _ unsafe.Pointer) error {
-		sz, err := cf.ReadU64()
-		if err != nil { return err }
-		if sz > 0 && sz < 16*1024*1024 {
-			buf := make([]byte, sz)
-			_, err = cf.Read(buf)
-			return err
-		}
-		return nil
-	}"""
-  ms2 = ms.replace("legacy.Nox_server_mapRWWallMap_429B20", skip_fn)
+  ms2 = ms.replace(
+    "legacy.Nox_server_mapRWWallMap_429B20",
+    "func(cf *cryptfile.CryptFile, _ unsafe.Pointer) error { cf.SectionEnd(); return nil }"
+  )
   assert ms2 != ms, "Failed to replace Nox_server_mapRWWallMap_429B20 in maps.go"
   open("maps.go", "w").write(ms2)
-  print("SUCCESS: replaced WallMap handler with exact section byte-skip in maps.go")
+  print("SUCCESS: replaced WallMap handler with cf.SectionEnd() in maps.go")
 
 packed_hdr = """#ifndef _NOX_PACKED_TYPES
 #define _NOX_PACKED_TYPES
@@ -232,3 +220,4 @@ export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT
 export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
 go build -mod=vendor -buildmode=c-shared \
   -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
+

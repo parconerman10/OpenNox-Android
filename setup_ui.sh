@@ -199,7 +199,6 @@ public class MainActivity extends SDLActivity {
             if (k != 0) { SDLActivity.onNativeKeyDown(k); SDLActivity.onNativeKeyUp(k); }
             if (c >= 'A' && c <= 'Z') SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_SHIFT_LEFT);
         }
-    }
 cat << 'EOF' > app/src/main/java/com/opennox/android/TouchOverlayView.java
 package com.opennox.android;
 
@@ -314,7 +313,7 @@ public class TouchOverlayView extends View {
 
         for (Btn b : btns) { b.cx = prefs.getFloat("x_" + b.id, b.cx); b.cy = prefs.getFloat("y_" + b.id, b.cy); }
     }
-    @Override
+        @Override
     protected void onDraw(Canvas c) {
         super.onDraw(c);
         if (!hudVis) return;

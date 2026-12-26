@@ -60,6 +60,9 @@ import android.widget.RelativeLayout;
 import android.widget.TextView;
 import org.libsdl.app.SDLActivity;
 import java.io.File;
+import org.libsdl.app.SDLActivity;
+import java.io.File;
+import java.lang.reflect.Method;
 
 public class NoxLauncherActivity extends SDLActivity {
     private TouchOverlayView touchOverlay;
@@ -104,7 +107,7 @@ public class NoxLauncherActivity extends SDLActivity {
                     InputConnection ic = super.onCreateInputConnection(outAttrs);
                     return new BaseInputConnection(this, false) {
                         @Override public boolean commitText(CharSequence text, int pos) {
-                            sendTextToGame(text);
+                            sendText(text);
                             return true;
                         }
                         @Override public boolean deleteSurroundingText(int before, int after) {

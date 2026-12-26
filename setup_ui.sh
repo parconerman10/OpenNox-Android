@@ -602,9 +602,9 @@ tag_idx = "_" + "_IDX_" + "_"
 
 j = "app/src/main/java/com/opennox/android/NoxLauncherActivity.java"
 s = open(j).read().replace(tag_arr, lb + rb).replace(tag_idx, lb + "i" + rb)
-s = s.replace("modeToggleBtn, editBtn;", "modeToggleBtn, editBtn, keyBtn;")
-s = s.replace("isEditMode = false;", "isEditMode = false, isKeyboardOpen = false;")
-s = s.replace("bar.addView(editBtn, lpBtn);", "keyBtn = makeBtn(\"ABC\", Color.CYAN, Color.argb(180, 15, 35, 45)); bar.addView(editBtn, lpBtn); bar.addView(keyBtn, lpBtn); keyBtn.setOnClickListener(v -> { isKeyboardOpen = !isKeyboardOpen; if (isKeyboardOpen) openNameKeyboard(); else closeNameKeyboard(); });")
+s = s.replace("modeToggleBtn, editBtn;", "modeToggleBtn, editBtn, keyBtn;", 1)
+s = s.replace("isEditMode = false;", "isEditMode = false, isKeyboardOpen = false;", 1)
+s = s.replace("bar.addView(editBtn, lpBtn);", "keyBtn = makeBtn(\"ABC\", Color.CYAN, Color.argb(180, 15, 35, 45)); bar.addView(editBtn, lpBtn); bar.addView(keyBtn, lpBtn); keyBtn.setOnClickListener(v -> { isKeyboardOpen = !isKeyboardOpen; if (isKeyboardOpen) openNameKeyboard(); else closeNameKeyboard(); });", 1)
 open(j, "w").write(s)
 
 t = "app/src/main/java/com/opennox/android/TouchOverlayView.java"

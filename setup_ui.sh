@@ -44,22 +44,27 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.Settings;
 import android.system.Os;
+import android.text.InputType;
 import android.util.TypedValue;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.inputmethod.BaseInputConnection;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
 import org.libsdl.app.SDLActivity;
 import java.io.File;
-import java.lang.reflect.Method;
 
 public class NoxLauncherActivity extends SDLActivity {
     private TouchOverlayView touchOverlay;
     private TextView watermarkText, modeToggleBtn, editBtn, keyBtn;
+    private EditText keyInputBox;
     private boolean isControlsMode = false, isEditMode = false, isKeyboardOpen = false;
     private String gameDataPath;
 
@@ -69,10 +74,7 @@ public class NoxLauncherActivity extends SDLActivity {
         File nox = new File(dl, "noxrpg");
         if (!nox.exists()) nox.mkdirs();
         gameDataPath = nox.getAbsolutePath();
-        try {
-            Os.setenv("NOX_DATA_DIR", gameDataPath, true);
-            Os.setenv("SDL_HINT_TOUCH_MOUSE_EVENTS", "1", true);
-        } catch (Exception e) {}
+        try { Os.setenv("NOX_DATA_DIR", gameDataPath, true); } catch (Exception e) {}
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             WindowManager.LayoutParams lp = getWindow().getAttributes();
@@ -95,6 +97,42 @@ public class NoxLauncherActivity extends SDLActivity {
 
         ViewGroup root = (ViewGroup) mLayout;
         if (root != null) {
+            // Hidden EditText with pre-filled spaces so Android keyboard Backspace ALWAYS triggers deleteSurroundingText!
+            keyInputBox = new EditText(this) {
+                @Override
+                public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
+                    InputConnection ic = super.onCreateInputConnection(outAttrs);
+                    return new BaseInputConnection(this, false) {
+                        @Override public boolean commitText(CharSequence text, int pos) {
+                            sendTextToGame(text);
+                            return true;
+                        }
+                        @Override public boolean deleteSurroundingText(int before, int after) {
+                            int count = Math.max(1, before);
+                            for (int i = 0; i < count; i++) {
+                                SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_DEL);
+                                SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_DEL);
+                            }
+                            return true;
+                        }
+                        @Override public boolean sendKeyEvent(KeyEvent event) {
+                            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                                SDLActivity.onNativeKeyDown(event.getKeyCode());
+                                SDLActivity.onNativeKeyUp(event.getKeyCode());
+                            }
+                            return true;
+                        }
+                    };
+                }
+            };
+            keyInputBox.setText("                    ");
+            keyInputBox.setSelection(10);
+            keyInputBox.setBackgroundColor(Color.TRANSPARENT);
+            keyInputBox.setTextColor(Color.TRANSPARENT);
+            keyInputBox.setCursorVisible(false);
+            keyInputBox.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            root.addView(keyInputBox, new RelativeLayout.LayoutParams(2, 2));
+
             touchOverlay = new TouchOverlayView(this);
             touchOverlay.setHudVisible(false);
             root.addView(touchOverlay, new RelativeLayout.LayoutParams(-1, -1));

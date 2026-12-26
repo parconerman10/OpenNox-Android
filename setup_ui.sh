@@ -596,22 +596,210 @@ public class TouchOverlayView extends View {
 EOF
 
 python3 -c '
-lb, rb = chr(91), chr(93)
-tag_arr = "_" + "_ARR_" + "_"
-tag_idx = "_" + "_IDX_" + "_"
-
-j = "app/src/main/java/com/opennox/android/NoxLauncherActivity.java"
-s = open(j).read().replace(tag_arr, lb + rb).replace(tag_idx, lb + "i" + rb)
-s = s.replace("modeToggleBtn, editBtn;", "modeToggleBtn, editBtn, keyBtn;", 1)
-s = s.replace("isEditMode = false;", "isEditMode = false, isKeyboardOpen = false;", 1)
-s = s.replace("bar.addView(editBtn, lpBtn);", "keyBtn = makeBtn(\"ABC\", Color.CYAN, Color.argb(180, 15, 35, 45)); bar.addView(editBtn, lpBtn); bar.addView(keyBtn, lpBtn); keyBtn.setOnClickListener(v -> { isKeyboardOpen = !isKeyboardOpen; if (isKeyboardOpen) openNameKeyboard(); else closeNameKeyboard(); });", 1)
-open(j, "w").write(s)
-
 t = "app/src/main/java/com/opennox/android/TouchOverlayView.java"
-ts = open(t).read().replace(tag_arr, lb + rb).replace(tag_idx, lb + "i" + rb)
-start = ts.find("if (!hudVis) {")
-end = ts.find("if (edit) {")
-if start != -1 and end != -1:
-    ts = ts[:start] + "if (!hudVis) { return false; }\n        " + ts[end:]
-open(t, "w").write(ts)
-'
+ts = open(t).read()
+
+# Replace TouchOverlayView with direct SDL surface coordinate mouse + HUD click fallback so movement & buttons work 100%!
+new_touch = """package com.opennox.android;
+
+import android.content.*;
+import android.graphics.*;
+import android.view.*;
+import org.libsdl.app.SDLActivity;
+import java.lang.reflect.Field;
+import java.util.*;
+
+public class TouchOverlayView extends View {
+    private static class Btn {
+        String id, lbl;
+        float cx, cy, r, hudX, hudY;
+        int col, key, mb;
+        boolean lmb, cls, prs = false;
+        Btn(String i, String l, float x, float y, float r, int c, int k, int m, boolean lm, boolean cl, float hx, float hy) {
+            id = i; lbl = l; cx = x; cy = y; this.r = r; col = c; key = k; mb = m; lmb = lm; cls = cl; hudX = hx; hudY = hy;
+        }
+        boolean hit(float x, float y) { return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r * 1.25f; }
+    }
+
+    private final List<Btn> btns = new ArrayList<>();
+    private final Map<Integer, Btn> ptrs = new HashMap<>();
+    private final SharedPreferences prefs;
+    private boolean hudVis = false, edit = false, stkAct = false;
+    private Btn drag = null, setBtn = null, clsBtn = null;
+    private int setIdx = 1, clsIdx = 0, stkId = -1;
+    private float sbX, sbY, sbR, skX, skY;
+    private float stkNx = 0f, stkNy = 0f, stkPwr = 0f;
+    private final Paint cp = new Paint(1), sp = new Paint(1), tp = new Paint(1);
+    private View cachedSurface = null;
+
+    private final Runnable runLoop = new Runnable() {
+        @Override
+        public void run() {
+            if (hudVis && !edit && stkAct && stkPwr > 0.08f) {
+                float tx = getWidth() * (0.50f + stkNx * 0.28f * stkPwr);
+                float ty = getHeight() * (0.48f + stkNy * 0.32f * stkPwr);
+                sendSurfaceMouse(3, MotionEvent.ACTION_MOVE, tx, ty);
+                postDelayed(this, 20);
+            }
+        }
+    };
+
+    public TouchOverlayView(Context c) {
+        super(c);
+        prefs = c.getSharedPreferences("nox_hud_v25", 0);
+        sp.setStyle(Paint.Style.STROKE);
+        sp.setStrokeWidth(3.5f);
+        tp.setColor(Color.WHITE);
+        tp.setTextAlign(Paint.Align.CENTER);
+        tp.setFakeBoldText(true);
+    }
+
+    private View getSdlSurface() {
+        if (cachedSurface != null) return cachedSurface;
+        try {
+            Field f = SDLActivity.class.getDeclaredField("mSurface");
+            f.setAccessible(true);
+            cachedSurface = (View) f.get(null);
+        } catch (Exception e) {}
+        return cachedSurface;
+    }
+
+    private void sendSurfaceMouse(int btn, int act, float viewX, float viewY) {
+        float vw = Math.max(1f, getWidth()), vh = Math.max(1f, getHeight());
+        float sx = viewX, sy = viewY;
+        View surf = getSdlSurface();
+        if (surf != null && surf.getWidth() > 0 && surf.getHeight() > 0) {
+            sx = viewX * ((float) surf.getWidth() / vw);
+            sy = viewY * ((float) surf.getHeight() / vh);
+        }
+        SDLActivity.onNativeMouse(btn, act, sx, sy, false);
+        float nx = Math.max(0.01f, Math.min(0.99f, viewX / vw));
+        float ny = Math.max(0.01f, Math.min(0.99f, viewY / vh));
+        SDLActivity.onNativeTouch(0, 1, act, nx, ny, 1.0f);
+    }
+
+    private void sendKey(int keyCode, boolean down) {
+        if (down) SDLActivity.onNativeKeyDown(keyCode);
+        else SDLActivity.onNativeKeyUp(keyCode);
+        View surf = getSdlSurface();
+        if (surf != null) {
+            surf.dispatchKeyEvent(new KeyEvent(down ? KeyEvent.ACTION_DOWN : KeyEvent.ACTION_UP, keyCode));
+        }
+    }
+
+    public void setHudVisible(boolean v) {
+        hudVis = v;
+        if (!v) {
+            removeCallbacks(runLoop);
+            stkAct = false; stkId = -1; stkPwr = 0f;
+            sendSurfaceMouse(3, MotionEvent.ACTION_UP, getWidth() * 0.50f, getHeight() * 0.48f);
+        }
+        invalidate();
+    }
+
+    public void setEditMode(boolean e) {
+        edit = e; drag = null;
+        if (!e) {
+            SharedPreferences.Editor ed = prefs.edit();
+            for (Btn b : btns) { ed.putFloat("x_" + b.id, b.cx); ed.putFloat("y_" + b.id, b.cy); }
+            ed.apply();
+        }
+        invalidate();
+    }
+
+    private int cCol() {
+        return clsIdx == 0 ? Color.argb(185, 210, 40, 40) : (clsIdx == 1 ? Color.argb(185, 35, 175, 65) : Color.argb(185, 40, 105, 225));
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        btns.clear();
+        float u = Math.min(w, h);
+        sbR = u * 0.165f; sbX = sbR + u * 0.07f; sbY = h - sbR - u * 0.12f; skX = sbX; skY = sbY;
+
+        float uR = u * 0.055f, uY = u * 0.15f, sx = uR + u * 0.03f, step = uR * 2.25f;
+        btns.add(new Btn("swap", "SWAP", sx, uY, uR, Color.argb(175, 80, 120, 160), KeyEvent.KEYCODE_TAB, 0, false, false, 0f, 0f));
+        btns.add(new Btn("map", "MAP", sx + step, uY, uR, Color.argb(175, 80, 140, 110), KeyEvent.KEYCODE_M, 0, false, false, 0f, 0f));
+        btns.add(new Btn("book", "BOOK", sx + step * 2f, uY, uR, cCol(), KeyEvent.KEYCODE_B, 0, false, true, 0.275f, 0.955f));
+        clsBtn = new Btn("cls", "WAR", sx + step * 3f, uY, uR, cCol(), 0, 0, false, true, 0f, 0f);
+        btns.add(clsBtn);
+
+        float tY = uR + u * 0.04f;
+        btns.add(new Btn("inv", "INV", w - uR * 3.6f - u * 0.18f, tY, uR, Color.argb(175, 150, 120, 70), KeyEvent.KEYCODE_I, 0, false, false, 0.725f, 0.955f));
+        btns.add(new Btn("set", "SET", w - uR - u * 0.18f, tY, uR, Color.argb(175, 100, 100, 100), KeyEvent.KEYCODE_ESCAPE, 0, false, false, 0f, 0f));
+
+        float aR = u * 0.145f, aX = w - aR - u * 0.15f, aY = h - aR - u * 0.06f;
+        btns.add(new Btn("atk", "ATK", aX, aY, aR, cCol(), 0, 1, false, true, 0f, 0f));
+
+        float sR = u * 0.088f;
+        btns.add(new Btn("jmp", "JUMP", aX - aR - sR - u * 0.03f, aY + (aR - sR) * 0.35f, sR, cCol(), KeyEvent.KEYCODE_SPACE, 0, true, true, 0f, 0f));
+        btns.add(new Btn("mov", "MOVE", aX, aY - aR - sR - u * 0.03f, sR, cCol(), 0, 3, false, true, 0f, 0f));
+
+        float spR = u * 0.056f, rR = aR + sR * 2.05f + spR * 1.15f;
+        int__ARR__ ks = new int__ARR__{KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_3, KeyEvent.KEYCODE_4, KeyEvent.KEYCODE_5};
+        float[] slotX = new float[]{0.34f, 0.40f, 0.46f, 0.52f, 0.58f};
+        float s5X = aX, s5Y = aY - rR;
+        for (int i = 0; i < 5; i++) {
+            double a = Math.toRadians(180 - i * 22.5);
+            float bx = aX + (float) (Math.cos(a) * rR);
+            float by = aY - (float) (Math.sin(a) * rR);
+            btns.add(new Btn("s" + i, String.valueOf(i + 1), bx, by, spR, cCol(), ks__IDX__, 0, false, true, slotX[i], 0.955f));
+            if (i == 4) { s5X = bx; s5Y = by; }
+        }
+        setBtn = new Btn("ss", "SET: I", s5X, s5Y - spR * 2.25f, spR, cCol(), 0, 0, false, true, 0f, 0f);
+        btns.add(setBtn);
+
+        float pX = w - spR - u * 0.035f, hY = h * 0.27f;
+        btns.add(new Btn("hp", "HP", pX, hY, spR, Color.argb(185, 200, 45, 45), KeyEvent.KEYCODE_H, 0, false, false, 0f, 0f));
+        btns.add(new Btn("mp", "MP", pX, hY + spR * 2.35f, spR, Color.argb(185, 45, 95, 210), KeyEvent.KEYCODE_Q, 0, false, false, 0f, 0f));
+        btns.add(new Btn("an", "ANTI", pX, hY + spR * 4.7f, spR, Color.argb(185, 45, 165, 75), KeyEvent.KEYCODE_C, 0, false, false, 0f, 0f));
+
+        for (Btn b : btns) { b.cx = prefs.getFloat("x_" + b.id, b.cx); b.cy = prefs.getFloat("y_" + b.id, b.cy); }
+    }
+
+    @Override
+    protected void onDraw(Canvas c) {
+        super.onDraw(c);
+        if (!hudVis) return;
+        cp.setColor(Color.argb(80, 255, 255, 255)); c.drawCircle(sbX, sbY, sbR, cp);
+        sp.setColor(edit ? Color.YELLOW : cCol()); c.drawCircle(sbX, sbY, sbR, sp);
+        cp.setColor(cCol()); c.drawCircle(skX, skY, sbR * 0.44f, cp);
+        sp.setColor(Color.WHITE); c.drawCircle(skX, skY, sbR * 0.44f, sp);
+        for (Btn b : btns) {
+            cp.setColor(b.prs ? Color.argb(235, 255, 215, 0) : b.col);
+            sp.setColor(edit ? Color.YELLOW : Color.argb(200, 255, 255, 255));
+            c.drawCircle(b.cx, b.cy, b.r, cp);
+            c.drawCircle(b.cx, b.cy, b.r, sp);
+            tp.setTextSize(b.lbl.length() > 5 ? b.r * 0.30f : b.r * 0.40f);
+            c.drawText(b.lbl, b.cx, b.cy + tp.getTextSize() * 0.35f, tp);
+        }
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        if (!hudVis) return false;
+
+        int a = e.getActionMasked(), ix = e.getActionIndex(), id = e.getPointerId(ix);
+        float x = e.getX(ix), y = e.getY(ix);
+
+        if (edit) {
+            if (a == MotionEvent.ACTION_DOWN) { for (Btn b : btns) if (b.hit(x, y)) drag = b; return true; }
+            if (a == MotionEvent.ACTION_MOVE && drag != null) { drag.cx = x; drag.cy = y; invalidate(); return true; }
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) { drag = null; setEditMode(true); return true; }
+            return true;
+        }
+
+        if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_POINTER_DOWN) {
+            for (Btn b : btns) if (b.hit(x, y)) {
+                b.prs = true; ptrs.put(id, b);
+                if ("ss".equals(b.id)) {
+                    setIdx = (setIdx % 3) + 1;
+                    b.lbl = setIdx == 1 ? "SET: I" : (setIdx == 2 ? "SET: II" : "SET: III");
+                    int fk = setIdx == 1 ? KeyEvent.KEYCODE_F1 : (setIdx == 2 ? KeyEvent.KEYCODE_F2 : KeyEvent.KEYCODE_F3);
+                    sendKey(fk, true); sendKey(fk, false);
+                } else if ("cls".equals(b.id)) {
+                    clsIdx = (clsIdx + 1) % 3;
+                    b.lbl = clsIdx == 0 ? "WAR" : (clsIdx == 1 ? "CON" : "WIZ");
+                    int nc = cCol();
+                    for (Btn hb : btns) if (hb.cls) hb.col = nc;

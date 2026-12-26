@@ -60,15 +60,13 @@ import android.widget.RelativeLayout;
 import android.widget.TextView;
 import org.libsdl.app.SDLActivity;
 import java.io.File;
-import org.libsdl.app.SDLActivity;
-import java.io.File;
-import java.lang.reflect.Method;
+import java.lang.reflect.Field;
 
 public class NoxLauncherActivity extends SDLActivity {
     private TouchOverlayView touchOverlay;
-    private TextView watermarkText, modeToggleBtn, editBtn, keyBtn;
+    private TextView watermarkText, modeToggleBtn, editBtn;
     private EditText keyInputBox;
-    private boolean isControlsMode = false, isEditMode = false, isKeyboardOpen = false;
+    private boolean isControlsMode = false, isEditMode = false;
     private String gameDataPath;
 
     @Override
@@ -77,7 +75,11 @@ public class NoxLauncherActivity extends SDLActivity {
         File nox = new File(dl, "noxrpg");
         if (!nox.exists()) nox.mkdirs();
         gameDataPath = nox.getAbsolutePath();
-        try { Os.setenv("NOX_DATA_DIR", gameDataPath, true); } catch (Exception e) {}
+        try {
+            Os.setenv("NOX_DATA_DIR", gameDataPath, true);
+            Os.setenv("SDL_HINT_TOUCH_MOUSE_EVENTS", "0", true);
+            Os.setenv("SDL_HINT_MOUSE_TOUCH_EVENTS", "0", true);
+        } catch (Exception e) {}
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             WindowManager.LayoutParams lp = getWindow().getAttributes();
@@ -100,40 +102,26 @@ public class NoxLauncherActivity extends SDLActivity {
 
         ViewGroup root = (ViewGroup) mLayout;
         if (root != null) {
-            // Hidden EditText with pre-filled spaces so Android keyboard Backspace ALWAYS triggers deleteSurroundingText!
             keyInputBox = new EditText(this) {
-    @Override
-    public InputConnection onCreateInputConnection(EditorInfo outAttrs) {                
-                    InputConnection ic = super.onCreateInputConnection(outAttrs);
+                @Override
+                public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
+                    super.onCreateInputConnection(outAttrs);
+                    outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+                    outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_ACTION_DONE;
                     return new BaseInputConnection(this, false) {
                         @Override public boolean commitText(CharSequence text, int pos) {
-                            if (text != null) {
-                                for (int i = 0; i < text.length(); i++) {
-                                    char c = text.charAt(i);
-                                    int k = 0;
-                                    if (c >= 'a' && c <= 'z') k = KeyEvent.KEYCODE_A + (c - 'a');
-                                    else if (c >= 'A' && c <= 'Z') { SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_SHIFT_LEFT); k = KeyEvent.KEYCODE_A + (c - 'A'); }
-                                    else if (c >= '0' && c <= '9') k = KeyEvent.KEYCODE_0 + (c - '0');
-                                    else if (c == ' ') k = KeyEvent.KEYCODE_SPACE;
-                                    else if (c == '\n') k = KeyEvent.KEYCODE_ENTER;
-                                    if (k != 0) { SDLActivity.onNativeKeyDown(k); SDLActivity.onNativeKeyUp(k); }
-                                         if (c >= 'A' && c <= 'Z') SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_SHIFT_LEFT);
-                                }
-                            }
+                            sendTextToGame(text);
                             return true;
                         }
-                        @Override public boolean deleteSurroundingText(int before, int after) {                               
+                        @Override public boolean deleteSurroundingText(int before, int after) {
                             int count = Math.max(1, before);
-                            for (int i = 0; i < count; i++) {
-                                SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_DEL);
-                                SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_DEL);
-                            }
+                            for (int i = 0; i < count; i++) dispatchSdlKey(KeyEvent.KEYCODE_DEL);
                             return true;
                         }
                         @Override public boolean sendKeyEvent(KeyEvent event) {
                             if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                                SDLActivity.onNativeKeyDown(event.getKeyCode());
-                                SDLActivity.onNativeKeyUp(event.getKeyCode());
+                                dispatchSdlKey(event.getKeyCode());
+                                if (event.getKeyCode() == KeyEvent.KEYCODE_ENTER) closeNameKeyboard();
                             }
                             return true;
                         }
@@ -145,7 +133,6 @@ public class NoxLauncherActivity extends SDLActivity {
             keyInputBox.setBackgroundColor(Color.TRANSPARENT);
             keyInputBox.setTextColor(Color.TRANSPARENT);
             keyInputBox.setCursorVisible(false);
-            keyInputBox.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
             root.addView(keyInputBox, new RelativeLayout.LayoutParams(2, 2));
 
             touchOverlay = new TouchOverlayView(this);
@@ -173,23 +160,49 @@ public class NoxLauncherActivity extends SDLActivity {
             modeToggleBtn = makeBtn(" 1 ", Color.BLACK, Color.argb(225, 255, 215, 80));
             editBtn = makeBtn("EDIT", Color.YELLOW, Color.argb(180, 40, 30, 10));
             editBtn.setVisibility(View.GONE);
-            keyBtn = makeBtn("ABC", Color.CYAN, Color.argb(180, 15, 35, 45));
 
             LinearLayout.LayoutParams lpBtn = new LinearLayout.LayoutParams(-2, -2);
             lpBtn.leftMargin = 10;
             bar.addView(modeToggleBtn);
             bar.addView(editBtn, lpBtn);
-            bar.addView(keyBtn, lpBtn);
             root.addView(bar, bp);
 
             modeToggleBtn.setOnClickListener(v -> toggleMode());
-            keyBtn.setOnClickListener(v -> toggleKeyboard());
             editBtn.setOnClickListener(v -> {
                 isEditMode = !isEditMode;
                 touchOverlay.setEditMode(isEditMode);
                 editBtn.setText(isEditMode ? "SAVE" : "EDIT");
             });
         }
+    }
+
+    public void openNameKeyboard() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm == null) return;
+        keyInputBox.setText("                    ");
+        keyInputBox.setSelection(10);
+        keyInputBox.requestFocus();
+        imm.showSoftInput(keyInputBox, InputMethodManager.SHOW_FORCED);
+    }
+
+    public void closeNameKeyboard() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(keyInputBox.getWindowToken(), 0);
+        hideSystemUI();
+    }
+
+    public static void dispatchSdlKey(int keyCode) {
+        SDLActivity.onNativeKeyDown(keyCode);
+        SDLActivity.onNativeKeyUp(keyCode);
+        try {
+            Field f = SDLActivity.class.getDeclaredField("mSurface");
+            f.setAccessible(true);
+            View surf = (View) f.get(null);
+            if (surf != null) {
+                surf.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, keyCode));
+                surf.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, keyCode));
+            }
+        } catch (Exception e) {}
     }
 
     private TextView makeBtn(String t, int fg, int bg) {
@@ -223,28 +236,29 @@ public class NoxLauncherActivity extends SDLActivity {
         }
     }
 
-    private void toggleKeyboard() {
-        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-        isKeyboardOpen = !isKeyboardOpen;
-        if (isKeyboardOpen) {
-            try {
-                Method m = SDLActivity.class.getMethod("showTextInput", int.class, int.class, int.class, int.class);
-                m.invoke(null, 0, 0, 200, 100);
-            } catch (Exception e) {
-                if (imm != null) imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0);
-            }
-            keyBtn.setBackgroundColor(Color.argb(230, 0, 180, 215));
-            keyBtn.setTextColor(Color.BLACK);
-        } else {
-            if (imm != null && getCurrentFocus() != null) {
-                imm.hideSoftInputFromWindow(getCurrentFocus().getWindowToken(), 0);
-            } else if (imm != null && mLayout != null) {
-                imm.hideSoftInputFromWindow(mLayout.getWindowToken(), 0);
-            }
-            keyBtn.setBackgroundColor(Color.argb(180, 15, 35, 45));
-            keyBtn.setTextColor(Color.CYAN);
-            hideSystemUI();
+    private void sendTextToGame(CharSequence text) {
+        if (text == null) return;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            int k = 0;
+            if (c >= 'a' && c <= 'z') k = KeyEvent.KEYCODE_A + (c - 'a');
+            else if (c >= 'A' && c <= 'Z') { SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_SHIFT_LEFT); k = KeyEvent.KEYCODE_A + (c - 'A'); }
+            else if (c >= '0' && c <= '9') k = KeyEvent.KEYCODE_0 + (c - '0');
+            else if (c == ' ') k = KeyEvent.KEYCODE_SPACE;
+            else if (c == '\n') { k = KeyEvent.KEYCODE_ENTER; closeNameKeyboard(); }
+            else if (c == '_') { SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_SHIFT_LEFT); k = KeyEvent.KEYCODE_MINUS; }
+            else if (c == '-') k = KeyEvent.KEYCODE_MINUS;
+            if (k != 0) dispatchSdlKey(k);
+            if ((c >= 'A' && c <= 'Z') || c == '_') SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_SHIFT_LEFT);
         }
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.KEYCODE_DEL) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) dispatchSdlKey(KeyEvent.KEYCODE_DEL);
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     @Override public void onWindowFocusChanged(boolean hasFocus) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideSystemUI(); }
@@ -256,6 +270,7 @@ public class NoxLauncherActivity extends SDLActivity {
     @Override protected String__ARR__ getArguments() { return new String__ARR__{"-data=" + gameDataPath, "-config=" + gameDataPath + "/opennox.yml", "-fullscreen"}; }
 }
 EOF
+
 cat << 'EOF' > app/src/main/java/com/opennox/android/TouchOverlayView.java
 package com.opennox.android;
 
@@ -281,10 +296,11 @@ public class TouchOverlayView extends View {
     private final List<Btn> btns = new ArrayList<>();
     private final Map<Integer, Btn> ptrs = new HashMap<>();
     private final SharedPreferences prefs;
+    private final NoxLauncherActivity host;
     private boolean hudVis = false, edit = false, stkAct = false;
     private Btn drag = null, setBtn = null, clsBtn = null;
     private int setIdx = 1, clsIdx = 0, stkId = -1;
-    private float sbX, sbY, sbR, skX, skY;
+    private float sbX, sbY, sbR, skX, skY, curX, curY;
     private float stkNx = 0f, stkNy = 0f, stkPwr = 0f;
     private boolean uH, dH, lH, rH;
     private final Paint cp = new Paint(1), sp = new Paint(1), tp = new Paint(1);
@@ -294,18 +310,18 @@ public class TouchOverlayView extends View {
         @Override
         public void run() {
             if (hudVis && !edit && stkAct && stkPwr > 0.10f) {
-                float nx = Math.max(0.05f, Math.min(0.95f, 0.50f + stkNx * 0.25f * stkPwr));
-                float ny = Math.max(0.05f, Math.min(0.95f, 0.48f + stkNy * 0.28f * stkPwr));
-                SDLActivity.onNativeTouch(0, 9, MotionEvent.ACTION_MOVE, nx, ny, 1.0f);
-                sendMousePos(3, MotionEvent.ACTION_MOVE, nx, ny);
+                float tx = getWidth() * 0.50f + stkNx * getHeight() * 0.30f * stkPwr;
+                float ty = getHeight() * 0.48f + stkNy * getHeight() * 0.32f * stkPwr;
+                sendAbsMouse(3, MotionEvent.ACTION_MOVE, tx, ty);
                 postDelayed(this, 25);
             }
         }
     };
 
-    public TouchOverlayView(Context c) {
+    public TouchOverlayView(NoxLauncherActivity c) {
         super(c);
-        prefs = c.getSharedPreferences("nox_hud_v22", 0);
+        this.host = c;
+        prefs = c.getSharedPreferences("nox_hud_v24", 0);
         sp.setStyle(Paint.Style.STROKE);
         sp.setStrokeWidth(3.5f);
         tp.setColor(Color.WHITE);
@@ -323,11 +339,25 @@ public class TouchOverlayView extends View {
         return cachedSurface;
     }
 
-    private void sendMousePos(int btn, int act, float normX, float normY) {
+    private void sendAbsMouse(int btn, int act, float viewX, float viewY) {
+        curX = viewX; curY = viewY;
+        float vw = Math.max(1f, getWidth()), vh = Math.max(1f, getHeight());
+        float sx = viewX, sy = viewY;
         View surf = getSdlSurface();
-        float sw = (surf != null && surf.getWidth() > 0) ? surf.getWidth() : Math.max(1f, getWidth());
-        float sh = (surf != null && surf.getHeight() > 0) ? surf.getHeight() : Math.max(1f, getHeight());
-        SDLActivity.onNativeMouse(btn, act, normX * sw, normY * sh, false);
+        if (surf != null && surf.getWidth() > 0 && surf.getHeight() > 0) {
+            sx = viewX * ((float) surf.getWidth() / vw);
+            sy = viewY * ((float) surf.getHeight() / vh);
+        }
+        SDLActivity.onNativeMouse(btn, act, sx, sy, false);
+    }
+
+    private void sendKey(int keyCode, boolean down) {
+        if (down) SDLActivity.onNativeKeyDown(keyCode);
+        else SDLActivity.onNativeKeyUp(keyCode);
+        View surf = getSdlSurface();
+        if (surf != null) {
+            surf.dispatchKeyEvent(new KeyEvent(down ? KeyEvent.ACTION_DOWN : KeyEvent.ACTION_UP, keyCode));
+        }
     }
 
     public void setHudVisible(boolean v) {
@@ -336,8 +366,7 @@ public class TouchOverlayView extends View {
             removeCallbacks(runLoop);
             stkAct = false; stkId = -1; stkPwr = 0f;
             relKeys();
-            SDLActivity.onNativeTouch(0, 9, MotionEvent.ACTION_UP, 0.50f, 0.48f, 1.0f);
-            sendMousePos(3, MotionEvent.ACTION_UP, 0.50f, 0.48f);
+            sendAbsMouse(3, MotionEvent.ACTION_UP, getWidth() * 0.50f, getHeight() * 0.48f);
         }
         invalidate();
     }
@@ -353,10 +382,10 @@ public class TouchOverlayView extends View {
     }
 
     private void relKeys() {
-        if (uH) { SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_DPAD_UP); SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_W); uH = false; }
-        if (dH) { SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_DPAD_DOWN); SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_S); dH = false; }
-        if (lH) { SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_DPAD_LEFT); SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_A); lH = false; }
-        if (rH) { SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_DPAD_RIGHT); SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_D); rH = false; }
+        if (uH) { sendKey(KeyEvent.KEYCODE_DPAD_UP, false); uH = false; }
+        if (dH) { sendKey(KeyEvent.KEYCODE_DPAD_DOWN, false); dH = false; }
+        if (lH) { sendKey(KeyEvent.KEYCODE_DPAD_LEFT, false); lH = false; }
+        if (rH) { sendKey(KeyEvent.KEYCODE_DPAD_RIGHT, false); rH = false; }
     }
 
     private int cCol() {
@@ -368,6 +397,7 @@ public class TouchOverlayView extends View {
         super.onSizeChanged(w, h, ow, oh);
         btns.clear();
         float u = Math.min(w, h);
+        curX = w * 0.5f; curY = h * 0.5f;
         sbR = u * 0.165f; sbX = sbR + u * 0.07f; sbY = h - sbR - u * 0.12f; skX = sbX; skY = sbY;
 
         float uR = u * 0.055f, uY = u * 0.15f, sx = uR + u * 0.03f, step = uR * 2.25f;
@@ -389,7 +419,7 @@ public class TouchOverlayView extends View {
         btns.add(new Btn("mov", "MOVE", aX, aY - aR - sR - u * 0.03f, sR, cCol(), 0, 3, false, true));
 
         float spR = u * 0.056f, rR = aR + sR * 2.05f + spR * 1.15f;
-        int__ARR__ ks = new int__ARR__{KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_F, KeyEvent.KEYCODE_G};
+        int__ARR__ ks = new int__ARR__{KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_3, KeyEvent.KEYCODE_4, KeyEvent.KEYCODE_5};
         float s5X = aX, s5Y = aY - rR;
         for (int i = 0; i < 5; i++) {
             double a = Math.toRadians(180 - i * 22.5);
@@ -398,16 +428,6 @@ public class TouchOverlayView extends View {
             btns.add(new Btn("s" + i, String.valueOf(i + 1), bx, by, spR, cCol(), ks__IDX__, 0, false, true));
             if (i == 4) { s5X = bx; s5Y = by; }
         }
-        setBtn = new Btn("ss", "SET: I", s5X, s5Y - spR * 2.25f, spR, cCol(), 0, 0, false, true);
-        btns.add(setBtn);
-
-        float pX = w - spR - u * 0.035f, hY = h * 0.27f;
-        btns.add(new Btn("hp", "HP", pX, hY, spR, Color.argb(185, 200, 45, 45), KeyEvent.KEYCODE_H, 0, false, false));
-        btns.add(new Btn("mp", "MP", pX, hY + spR * 2.35f, spR, Color.argb(185, 45, 95, 210), KeyEvent.KEYCODE_Q, 0, false, false));
-        btns.add(new Btn("an", "ANTI", pX, hY + spR * 4.7f, spR, Color.argb(185, 45, 165, 75), KeyEvent.KEYCODE_C, 0, false, false));
-
-        for (Btn b : btns) { b.cx = prefs.getFloat("x_" + b.id, b.cx); b.cy = prefs.getFloat("y_" + b.id, b.cy); }
-    }
     @Override
     protected void onDraw(Canvas c) {
         super.onDraw(c);
@@ -428,13 +448,27 @@ public class TouchOverlayView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
-        // MODE 1: Pure touchscreen passthrough to SDL2
-        if (!hudVis) {
-            return false;
-        }
-
         int a = e.getActionMasked(), ix = e.getActionIndex(), id = e.getPointerId(ix);
         float x = e.getX(ix), y = e.getY(ix);
+
+        // MODE 1: Direct 1:1 Absolute Mouse Pointer + Tap-Name-to-Open-Keyboard!
+        if (!hudVis) {
+            if (a == MotionEvent.ACTION_DOWN) {
+                sendAbsMouse(0, MotionEvent.ACTION_MOVE, x, y);
+                sendAbsMouse(1, MotionEvent.ACTION_DOWN, x, y);
+                // If user taps the "Jack" name field area (top-center box in Character Creation), auto-open keyboard!
+                float rx = x / Math.max(1f, getWidth());
+                float ry = y / Math.max(1f, getHeight());
+                if (rx > 0.33f && rx < 0.67f && ry > 0.14f && ry < 0.27f) {
+                    host.openNameKeyboard();
+                }
+            } else if (a == MotionEvent.ACTION_MOVE) {
+                sendAbsMouse(1, MotionEvent.ACTION_MOVE, x, y);
+            } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                sendAbsMouse(1, MotionEvent.ACTION_UP, x, y);
+            }
+            return true;
+        }
 
         if (edit) {
             if (a == MotionEvent.ACTION_DOWN) { for (Btn b : btns) if (b.hit(x, y)) drag = b; return true; }
@@ -443,7 +477,7 @@ public class TouchOverlayView extends View {
             return true;
         }
 
-        // MODE 2: Pure Controls & Analog Stick ONLY
+        // MODE 2: Pure Buttons & Left Analog Stick ONLY
         if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_POINTER_DOWN) {
             for (Btn b : btns) if (b.hit(x, y)) {
                 b.prs = true; ptrs.put(id, b);
@@ -451,23 +485,23 @@ public class TouchOverlayView extends View {
                     setIdx = (setIdx % 3) + 1;
                     b.lbl = setIdx == 1 ? "SET: I" : (setIdx == 2 ? "SET: II" : "SET: III");
                     int fk = setIdx == 1 ? KeyEvent.KEYCODE_F1 : (setIdx == 2 ? KeyEvent.KEYCODE_F2 : KeyEvent.KEYCODE_F3);
-                    SDLActivity.onNativeKeyDown(fk); SDLActivity.onNativeKeyUp(fk);
+                    sendKey(fk, true); sendKey(fk, false);
                 } else if ("cls".equals(b.id)) {
                     clsIdx = (clsIdx + 1) % 3;
                     b.lbl = clsIdx == 0 ? "WAR" : (clsIdx == 1 ? "CON" : "WIZ");
                     int nc = cCol();
                     for (Btn hb : btns) if (hb.cls) hb.col = nc;
                 } else {
-                    float dirX = Math.max(0.05f, Math.min(0.95f, 0.50f + stkNx * 0.25f));
-                    float dirY = Math.max(0.05f, Math.min(0.95f, 0.48f + stkNy * 0.28f));
-                    if (b.key != 0) SDLActivity.onNativeKeyDown(b.key);
+                    float tx = getWidth() * 0.50f + stkNx * getHeight() * 0.28f;
+                    float ty = getHeight() * 0.48f + stkNy * getHeight() * 0.30f;
+                    if (b.key != 0) sendKey(b.key, true);
                     if (b.mb != 0) {
-                        SDLActivity.onNativeTouch(0, 8, MotionEvent.ACTION_DOWN, dirX, dirY, 1.0f);
-                        sendMousePos(b.mb, MotionEvent.ACTION_DOWN, dirX, dirY);
+                        sendAbsMouse(0, MotionEvent.ACTION_MOVE, tx, ty);
+                        sendAbsMouse(b.mb, MotionEvent.ACTION_DOWN, tx, ty);
                     }
                     if (b.lmb) {
-                        SDLActivity.onNativeTouch(0, 8, MotionEvent.ACTION_DOWN, dirX, dirY, 1.0f);
-                        sendMousePos(1, MotionEvent.ACTION_DOWN, dirX, dirY);
+                        sendAbsMouse(0, MotionEvent.ACTION_MOVE, tx, ty);
+                        sendAbsMouse(1, MotionEvent.ACTION_DOWN, tx, ty);
                     }
                 }
                 invalidate();
@@ -500,25 +534,16 @@ public class TouchOverlayView extends View {
             if (r != null) {
                 r.prs = false;
                 if (!"ss".equals(r.id) && !"cls".equals(r.id)) {
-                    float dirX = Math.max(0.05f, Math.min(0.95f, 0.50f + stkNx * 0.25f));
-                    float dirY = Math.max(0.05f, Math.min(0.95f, 0.48f + stkNy * 0.28f));
-                    if (r.key != 0) SDLActivity.onNativeKeyUp(r.key);
-                    if (r.mb != 0) {
-                        SDLActivity.onNativeTouch(0, 8, MotionEvent.ACTION_UP, dirX, dirY, 1.0f);
-                        sendMousePos(r.mb, MotionEvent.ACTION_UP, dirX, dirY);
-                    }
-                    if (r.lmb) {
-                        SDLActivity.onNativeTouch(0, 8, MotionEvent.ACTION_UP, dirX, dirY, 1.0f);
-                        sendMousePos(1, MotionEvent.ACTION_UP, dirX, dirY);
-                    }
+                    if (r.key != 0) sendKey(r.key, false);
+                    if (r.mb != 0) sendAbsMouse(r.mb, MotionEvent.ACTION_UP, curX, curY);
+                    if (r.lmb) sendAbsMouse(1, MotionEvent.ACTION_UP, curX, curY);
                 }
             }
             if (id == stkId) {
                 stkId = -1; stkAct = false; stkPwr = 0f; skX = sbX; skY = sbY;
                 removeCallbacks(runLoop);
                 relKeys();
-                SDLActivity.onNativeTouch(0, 9, MotionEvent.ACTION_UP, 0.50f, 0.48f, 1.0f);
-                sendMousePos(3, MotionEvent.ACTION_UP, 0.50f, 0.48f);
+                sendAbsMouse(3, MotionEvent.ACTION_UP, getWidth() * 0.50f, getHeight() * 0.48f);
             }
             invalidate();
             return true;
@@ -538,24 +563,22 @@ public class TouchOverlayView extends View {
         }
         if (d > 4f) {
             stkNx = dx / d; stkNy = dy / d;
-            float nx = Math.max(0.05f, Math.min(0.95f, 0.50f + stkNx * 0.25f * stkPwr));
-            float ny = Math.max(0.05f, Math.min(0.95f, 0.48f + stkNy * 0.28f * stkPwr));
+            float tx = getWidth() * 0.50f + stkNx * getHeight() * 0.30f * stkPwr;
+            float ty = getHeight() * 0.48f + stkNy * getHeight() * 0.32f * stkPwr;
             if (isDown) {
-                SDLActivity.onNativeTouch(0, 9, MotionEvent.ACTION_DOWN, nx, ny, 1.0f);
-                sendMousePos(3, MotionEvent.ACTION_DOWN, nx, ny);
+                sendAbsMouse(0, MotionEvent.ACTION_MOVE, tx, ty);
+                sendAbsMouse(3, MotionEvent.ACTION_DOWN, tx, ty);
             } else {
-                SDLActivity.onNativeTouch(0, 9, MotionEvent.ACTION_MOVE, nx, ny, 1.0f);
-                sendMousePos(3, MotionEvent.ACTION_MOVE, nx, ny);
+                sendAbsMouse(3, MotionEvent.ACTION_MOVE, tx, ty);
             }
 
             boolean wu = stkNy < -0.35f, wd = stkNy > 0.35f, wl = stkNx < -0.35f, wr = stkNx > 0.35f;
-            if (wu != uH) { if (wu) { SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_DPAD_UP); SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_W); } else { SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_DPAD_UP); SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_W); } uH = wu; }
-            if (wd != dH) { if (wd) { SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_DPAD_DOWN); SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_S); } else { SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_DPAD_DOWN); SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_S); } dH = wd; }
-            if (wl != lH) { if (wl) { SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_DPAD_LEFT); SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_A); } else { SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_DPAD_LEFT); SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_A); } lH = wl; }
-            if (wr != rH) { if (wr) { SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT); SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_D); } else { SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_DPAD_RIGHT); SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_D); } rH = wr; }
+            if (wu != uH) { sendKey(KeyEvent.KEYCODE_DPAD_UP, wu); uH = wu; }
+            if (wd != dH) { sendKey(KeyEvent.KEYCODE_DPAD_DOWN, wd); dH = wd; }
+            if (wl != lH) { sendKey(KeyEvent.KEYCODE_DPAD_LEFT, wl); lH = wl; }
+            if (wr != rH) { sendKey(KeyEvent.KEYCODE_DPAD_RIGHT, wr); rH = wr; }
         } else if (isDown) {
-            SDLActivity.onNativeTouch(0, 9, MotionEvent.ACTION_DOWN, 0.50f, 0.48f, 1.0f);
-            sendMousePos(3, MotionEvent.ACTION_DOWN, 0.50f, 0.48f);
+            sendAbsMouse(3, MotionEvent.ACTION_DOWN, getWidth() * 0.50f, getHeight() * 0.48f);
         }
     }
 }

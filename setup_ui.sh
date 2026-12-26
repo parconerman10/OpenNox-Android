@@ -199,6 +199,9 @@ public class MainActivity extends SDLActivity {
             if (k != 0) { SDLActivity.onNativeKeyDown(k); SDLActivity.onNativeKeyUp(k); }
             if (c >= 'A' && c <= 'Z') SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_SHIFT_LEFT);
         }
+    private void hideSystemUI() {
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN);
+    }        
     @Override protected String getMainSharedObject() { return "libopennox.so"; }
     @Override protected String__ARR__ getLibraries() { return new String__ARR__{"SDL2", "openal", "opennox"}; }
     @Override protected String__ARR__ getArguments() { return new String__ARR__{"-data=" + gameDataPath, "-config=" + gameDataPath + "/opennox.yml", "-fullscreen"}; }

@@ -802,4 +802,101 @@ public class TouchOverlayView extends View {
                     clsIdx = (clsIdx + 1) % 3;
                     b.lbl = clsIdx == 0 ? "WAR" : (clsIdx == 1 ? "CON" : "WIZ");
                     int nc = cCol();
-                    for (Btn hb : btns) if (hb.cls) hb.col = nc;
+                     for (Btn hb : btns) if (hb.cls) hb.col = nc;
+                } else if (b.hudX > 0f && b.hudY > 0f) {
+                    float hx = getWidth() * b.hudX, hy = getHeight() * b.hudY;
+                    sendSurfaceMouse(0, MotionEvent.ACTION_MOVE, hx, hy);
+                    sendSurfaceMouse(1, MotionEvent.ACTION_DOWN, hx, hy);
+                    sendSurfaceMouse(1, MotionEvent.ACTION_UP, hx, hy);
+                    if (b.key != 0) sendKey(b.key, true);
+                } else {
+                    float tx = getWidth() * (0.50f + stkNx * 0.25f);
+                    float ty = getHeight() * (0.48f + stkNy * 0.28f);
+                    if (b.key != 0) sendKey(b.key, true);
+                    if (b.mb != 0) {
+                        sendSurfaceMouse(0, MotionEvent.ACTION_MOVE, tx, ty);
+                        sendSurfaceMouse(b.mb, MotionEvent.ACTION_DOWN, tx, ty);
+                    }
+                    if (b.lmb) {
+                        sendSurfaceMouse(0, MotionEvent.ACTION_MOVE, tx, ty);
+                        sendSurfaceMouse(1, MotionEvent.ACTION_DOWN, tx, ty);
+                    }
+                }
+                invalidate();
+                return true;
+            }
+            float sdx = x - sbX, sdy = y - sbY;
+            if (stkId == -1 && (sdx * sdx + sdy * sdy <= sbR * sbR * 2.2f)) {
+                stkId = id; stkAct = true;
+                updateStick(x, y, true);
+                removeCallbacks(runLoop);
+                postDelayed(runLoop, 20);
+                invalidate();
+                return true;
+            }
+            return true;
+        }
+
+        if (a == MotionEvent.ACTION_MOVE) {
+            for (int i = 0; i < e.getPointerCount(); i++) {
+                if (e.getPointerId(i) == stkId) updateStick(e.getX(i), e.getY(i), false);
+            }
+            invalidate();
+            return true;
+        }
+
+        if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_POINTER_UP || a == MotionEvent.ACTION_CANCEL) {
+            Btn r = ptrs.remove(id);
+            if (r != null) {
+                r.prs = false;
+                if (!"ss".equals(r.id) && !"cls".equals(r.id)) {
+                    float tx = getWidth() * (0.50f + stkNx * 0.25f);
+                    float ty = getHeight() * (0.48f + stkNy * 0.28f);
+                    if (r.key != 0) sendKey(r.key, false);
+                    if (r.mb != 0) sendSurfaceMouse(r.mb, MotionEvent.ACTION_UP, tx, ty);
+                    if (r.lmb) sendSurfaceMouse(1, MotionEvent.ACTION_UP, tx, ty);
+                }
+            }
+            if (id == stkId) {
+                stkId = -1; stkAct = false; stkPwr = 0f; skX = sbX; skY = sbY;
+                removeCallbacks(runLoop);
+                sendSurfaceMouse(3, MotionEvent.ACTION_UP, getWidth() * 0.50f, getHeight() * 0.48f);
+            }
+            invalidate();
+            return true;
+        }
+        return true;
+    }
+
+    private void updateStick(float mx, float my, boolean isDown) {
+        float dx = mx - sbX, dy = my - sbY, d = (float) Math.hypot(dx, dy);
+        if (d > sbR && d > 0f) {
+            skX = sbX + (dx / d) * sbR;
+            skY = sbY + (dy / d) * sbR;
+            stkPwr = 1f;
+        } else {
+            skX = mx; skY = my;
+            stkPwr = (sbR > 0f) ? (d / sbR) : 0f;
+        }
+        if (d > 4f) {
+            stkNx = dx / d; stkNy = dy / d;
+            float tx = getWidth() * (0.50f + stkNx * 0.28f * stkPwr);
+            float ty = getHeight() * (0.48f + stkNy * 0.32f * stkPwr);
+            if (isDown) {
+                sendSurfaceMouse(0, MotionEvent.ACTION_MOVE, tx, ty);
+                sendSurfaceMouse(3, MotionEvent.ACTION_DOWN, tx, ty);
+            } else {
+                sendSurfaceMouse(3, MotionEvent.ACTION_MOVE, tx, ty);
+            }
+        } else if (isDown) {
+            sendSurfaceMouse(3, MotionEvent.ACTION_DOWN, getWidth() * 0.50f, getHeight() * 0.48f);
+        }
+    }
+}
+"""
+
+lb, rb = chr(91), chr(93)
+new_touch = new_touch.replace("_" + "_ARR_" + "_", lb + rb).replace("_" + "_IDX_" + "_", lb + "i" + rb)
+open(t, "w").write(new_touch)
+'
+                   

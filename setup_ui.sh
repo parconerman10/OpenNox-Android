@@ -428,7 +428,19 @@ public class TouchOverlayView extends View {
             btns.add(new Btn("s" + i, String.valueOf(i + 1), bx, by, spR, cCol(), ks__IDX__, 0, false, true));
             if (i == 4) { s5X = bx; s5Y = by; }
         }
+        setBtn = new Btn("ss", "SET: I", s5X, s5Y - spR * 2.25f, spR, cCol(), 0, 0, false, true);
+        btns.add(setBtn);
+
+        float pX = w - spR - u * 0.035f, hY = h * 0.27f;
+        btns.add(new Btn("hp", "HP", pX, hY, spR, Color.argb(185, 200, 45, 45), KeyEvent.KEYCODE_H, 0, false, false));
+        btns.add(new Btn("mp", "MP", pX, hY + spR * 2.35f, spR, Color.argb(185, 45, 95, 210), KeyEvent.KEYCODE_Q, 0, false, false));
+        btns.add(new Btn("an", "ANTI", pX, hY + spR * 4.7f, spR, Color.argb(185, 45, 165, 75), KeyEvent.KEYCODE_C, 0, false, false));
+
+        for (Btn b : btns) { b.cx = prefs.getFloat("x_" + b.id, b.cx); b.cy = prefs.getFloat("y_" + b.id, b.cy); }
+    }
+
     @Override
+    protected void onDraw(Canvas c) {
     protected void onDraw(Canvas c) {
         super.onDraw(c);
         if (!hudVis) return;

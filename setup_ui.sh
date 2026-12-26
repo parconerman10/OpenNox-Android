@@ -29,7 +29,7 @@ open(p, "w").write(s)
 os.makedirs("app/src/main/java/com/opennox/android", exist_ok=True)
 '
 
-cat << 'EOF' > app/src/main/java/com/opennox/android/MainActivity.java
+cat << 'EOF' > app/src/main/java/com/opennox/android/NoxLauncherActivity.java
 package com.opennox.android;
 
 import android.Manifest;
@@ -60,7 +60,7 @@ import android.widget.TextView;
 import org.libsdl.app.SDLActivity;
 import java.io.File;
 
-public class MainActivity extends SDLActivity {
+public class NoxLauncherActivity extends SDLActivity {
     private TouchOverlayView touchOverlay;
     private TextView watermarkText, mode1Btn, mode2Btn, editBtn, keyBtn;
     private View hiddenKeyTarget;

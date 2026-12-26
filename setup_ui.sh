@@ -261,13 +261,34 @@ public class TouchOverlayView extends View {
     private Btn drag = null, setBtn = null, clsBtn = null;
     private int setIdx = 1, clsIdx = 0, stkId = -1, scrId = -1;
     private float sbX, sbY, sbR, skX, skY, cX, cY;
+    private float stkNx = 0f, stkNy = 0f, stkPwr = 0f;
     private boolean uH, dH, lH, rH;
     private final Paint cp = new Paint(1), sp = new Paint(1), tp = new Paint(1);
     private View cachedSurface = null;
 
+    // Continuous 25ms loop so Warrior keeps running even when thumb is held steady at the edge of the stick!
+    private final Runnable runLoop = new Runnable() {
+        @Override
+        public void run() {
+            if (hudVis && !edit) {
+                if (stkAct && stkPwr > 0.10f) {
+                    float ad = getHeight() * (0.18f + 0.26f * stkPwr);
+                    cX = getWidth() * 0.5f + stkNx * ad;
+                    cY = getHeight() * 0.48f + stkNy * ad;
+                    sendSdlMouse(3, MotionEvent.ACTION_MOVE, cX, cY);
+                } else if (scrHold) {
+                    sendSdlMouse(3, MotionEvent.ACTION_MOVE, cX, cY);
+                }
+                if (stkAct || scrHold) {
+                    postDelayed(this, 25);
+                }
+            }
+        }
+    };
+
     public TouchOverlayView(Context c) {
         super(c);
-        prefs = c.getSharedPreferences("nox_hud_v17", 0);
+        prefs = c.getSharedPreferences("nox_hud_v18", 0);
         sp.setStyle(Paint.Style.STROKE);
         sp.setStrokeWidth(3.5f);
         tp.setColor(Color.WHITE);
@@ -299,7 +320,8 @@ public class TouchOverlayView extends View {
     public void setHudVisible(boolean v) {
         hudVis = v;
         if (!v) {
-            stkAct = false; stkId = -1; scrHold = false; scrId = -1;
+            removeCallbacks(runLoop);
+            stkAct = false; stkId = -1; scrHold = false; scrId = -1; stkPwr = 0f;
             relKeys();
             sendSdlMouse(3, MotionEvent.ACTION_UP, cX, cY);
         }
@@ -353,7 +375,6 @@ public class TouchOverlayView extends View {
         btns.add(new Btn("jmp", "JUMP", aX - aR - sR - u * 0.03f, aY + (aR - sR) * 0.35f, sR, cCol(), KeyEvent.KEYCODE_SPACE, 0, true, true));
         btns.add(new Btn("mov", "MOVE", aX, aY - aR - sR - u * 0.03f, sR, cCol(), 0, 3, false, true));
 
-        // Slightly smaller 5 skill slots (spR = 0.056) + SET button placed right ABOVE Skill 5!
         float spR = u * 0.056f, rR = aR + sR * 2.05f + spR * 1.15f;
         int__ARR__ ks = new int__ARR__{KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_F, KeyEvent.KEYCODE_G};
         float s5X = aX, s5Y = aY - rR;
@@ -504,3 +525,4 @@ for p in ("app/src/main/java/com/opennox/android/NoxLauncherActivity.java", "app
     s = open(p).read().replace(tag_arr, lb + rb).replace(tag_idx, lb + "i" + rb)
     open(p, "w").write(s)
 '
+

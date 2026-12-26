@@ -199,12 +199,6 @@ public class MainActivity extends SDLActivity {
             if (k != 0) { SDLActivity.onNativeKeyDown(k); SDLActivity.onNativeKeyUp(k); }
             if (c >= 'A' && c <= 'Z') SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_SHIFT_LEFT);
         }
-     }
-
-    @Override public void onWindowFocusChanged(boolean hasFocus) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideSystemUI(); }
-    private void hideSystemUI() {
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN);
-    }
     @Override protected String getMainSharedObject() { return "libopennox.so"; }
     @Override protected String__ARR__ getLibraries() { return new String__ARR__{"SDL2", "openal", "opennox"}; }
     @Override protected String__ARR__ getArguments() { return new String__ARR__{"-data=" + gameDataPath, "-config=" + gameDataPath + "/opennox.yml", "-fullscreen"}; }
@@ -244,7 +238,7 @@ public class TouchOverlayView extends View {
 
     public TouchOverlayView(Context c) {
         super(c);
-        prefs = c.getSharedPreferences("nox_hud_v12", 0);
+        prefs = c.getSharedPreferences("nox_hud_v13", 0);
         sp.setStyle(Paint.Style.STROKE);
         sp.setStrokeWidth(3.5f);
         tp.setColor(Color.WHITE);
@@ -289,43 +283,43 @@ public class TouchOverlayView extends View {
         btns.clear();
         float u = Math.min(w, h);
         cX = w * 0.5f; cY = h * 0.5f;
-        sbR = u * 0.135f; sbX = sbR + u * 0.08f; sbY = h - sbR - u * 0.15f; skX = sbX; skY = sbY;
+        sbR = u * 0.165f; sbX = sbR + u * 0.07f; sbY = h - sbR - u * 0.12f; skX = sbX; skY = sbY;
 
-        float uR = u * 0.045f, uY = u * 0.15f, sx = uR + u * 0.03f, step = uR * 2.25f;
-        btns.add(new Btn("swap", "SWAP", sx, uY, uR, Color.argb(155, 80, 120, 160), KeyEvent.KEYCODE_TAB, 0, false, false));
-        btns.add(new Btn("map", "MAP", sx + step, uY, uR, Color.argb(155, 80, 140, 110), KeyEvent.KEYCODE_M, 0, false, false));
+        float uR = u * 0.055f, uY = u * 0.15f, sx = uR + u * 0.03f, step = uR * 2.25f;
+        btns.add(new Btn("swap", "SWAP", sx, uY, uR, Color.argb(175, 80, 120, 160), KeyEvent.KEYCODE_TAB, 0, false, false));
+        btns.add(new Btn("map", "MAP", sx + step, uY, uR, Color.argb(175, 80, 140, 110), KeyEvent.KEYCODE_M, 0, false, false));
         btns.add(new Btn("book", "BOOK", sx + step * 2f, uY, uR, cCol(), KeyEvent.KEYCODE_B, 0, false, true));
         clsBtn = new Btn("cls", "WAR", sx + step * 3f, uY, uR, cCol(), 0, 0, false, true);
         btns.add(clsBtn);
 
         float tY = uR + u * 0.04f;
-        btns.add(new Btn("inv", "INV", w - uR * 3.6f - u * 0.20f, tY, uR, Color.argb(155, 150, 120, 70), KeyEvent.KEYCODE_I, 0, false, false));
-        btns.add(new Btn("set", "SET", w - uR - u * 0.20f, tY, uR, Color.argb(155, 100, 100, 100), KeyEvent.KEYCODE_ESCAPE, 0, false, false));
+        btns.add(new Btn("inv", "INV", w - uR * 3.6f - u * 0.18f, tY, uR, Color.argb(175, 150, 120, 70), KeyEvent.KEYCODE_I, 0, false, false));
+        btns.add(new Btn("set", "SET", w - uR - u * 0.18f, tY, uR, Color.argb(175, 100, 100, 100), KeyEvent.KEYCODE_ESCAPE, 0, false, false));
 
-        float aR = u * 0.12f, aX = w - aR - u * 0.16f, aY = h - aR - u * 0.07f;
+        float aR = u * 0.145f, aX = w - aR - u * 0.15f, aY = h - aR - u * 0.06f;
         btns.add(new Btn("atk", "ATK", aX, aY, aR, cCol(), 0, 1, false, true));
 
-        float sR = u * 0.068f;
-        btns.add(new Btn("jmp", "JUMP/ACT", aX - aR - sR - u * 0.03f, aY + (aR - sR) * 0.35f, sR, cCol(), KeyEvent.KEYCODE_SPACE, 0, true, true));
+        float sR = u * 0.088f;
+        btns.add(new Btn("jmp", "JUMP", aX - aR - sR - u * 0.03f, aY + (aR - sR) * 0.35f, sR, cCol(), KeyEvent.KEYCODE_SPACE, 0, true, true));
         btns.add(new Btn("mov", "MOVE", aX, aY - aR - sR - u * 0.03f, sR, cCol(), 0, 3, false, true));
 
-        float spR = u * 0.056f, rR = aR + sR * 2.1f + spR * 1.2f;
+        float spR = u * 0.072f, rR = aR + sR * 2.05f + spR * 1.15f;
         int__ARR__ ks = new int__ARR__{KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_F, KeyEvent.KEYCODE_G};
         for (int i = 0; i < 5; i++) {
             double a = Math.toRadians(180 - i * 22);
             btns.add(new Btn("s" + i, String.valueOf(i + 1), aX + (float) (Math.cos(a) * rR), aY - (float) (Math.sin(a) * rR), spR, cCol(), ks__IDX__, 0, false, true));
         }
-        setBtn = new Btn("ss", "SET: I", aX - rR * 0.6f, aY - rR - spR * 0.9f, spR, cCol(), 0, 0, false, true);
+        setBtn = new Btn("ss", "SET: I", aX - rR * 0.62f, aY - rR - spR * 0.75f, spR, cCol(), 0, 0, false, true);
         btns.add(setBtn);
 
-        float pX = w - spR - u * 0.035f, hY = h * 0.27f;
-        btns.add(new Btn("hp", "HP/FOOD", pX, hY, spR, Color.argb(175, 200, 45, 45), KeyEvent.KEYCODE_H, 0, false, false));
-        btns.add(new Btn("mp", "MP", pX, hY + spR * 2.3f, spR, Color.argb(175, 45, 95, 210), KeyEvent.KEYCODE_Q, 0, false, false));
-        btns.add(new Btn("an", "ANTIDOTE", pX, hY + spR * 4.6f, spR, Color.argb(175, 45, 165, 75), KeyEvent.KEYCODE_C, 0, false, false));
+        float pX = w - spR - u * 0.03f, hY = h * 0.26f;
+        btns.add(new Btn("hp", "HP", pX, hY, spR, Color.argb(185, 200, 45, 45), KeyEvent.KEYCODE_H, 0, false, false));
+        btns.add(new Btn("mp", "MP", pX, hY + spR * 2.25f, spR, Color.argb(185, 45, 95, 210), KeyEvent.KEYCODE_Q, 0, false, false));
+        btns.add(new Btn("an", "ANTI", pX, hY + spR * 4.5f, spR, Color.argb(185, 45, 165, 75), KeyEvent.KEYCODE_C, 0, false, false));
 
         for (Btn b : btns) { b.cx = prefs.getFloat("x_" + b.id, b.cx); b.cy = prefs.getFloat("y_" + b.id, b.cy); }
     }
-        @Override
+    @Override
     protected void onDraw(Canvas c) {
         super.onDraw(c);
         if (!hudVis) return;

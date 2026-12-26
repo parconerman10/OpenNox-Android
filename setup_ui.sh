@@ -903,5 +903,46 @@ js = open(j).read().replace("_" + "_ARR_" + "_", lb + rb).replace("_" + "_IDX_" 
 open(j, "w").write(js)
 '
 
+python3 -c '
+t = "app/src/main/java/com/opennox/android/TouchOverlayView.java"
+ts = open(t).read()
+
+old_fn = """    private void sendSurfaceMouse(int btn, int act, float viewX, float viewY) {
+        float vw = Math.max(1f, getWidth()), vh = Math.max(1f, getHeight());
+        float sx = viewX, sy = viewY;
+        View surf = getSdlSurface();
+        if (surf != null && surf.getWidth() > 0 && surf.getHeight() > 0) {
+            sx = viewX * ((float) surf.getWidth() / vw);
+            sy = viewY * ((float) surf.getHeight() / vh);
+        }
+        SDLActivity.onNativeMouse(btn, act, sx, sy, false);
+        float nx = Math.max(0.01f, Math.min(0.99f, viewX / vw));
+        float ny = Math.max(0.01f, Math.min(0.99f, viewY / vh));
+        SDLActivity.onNativeTouch(0, 1, act, nx, ny, 1.0f);
+    }"""
+
+new_fn = """    private void sendSurfaceMouse(int btn, int act, float viewX, float viewY) {
+        View surf = getSdlSurface();
+        float vw = Math.max(1f, getWidth()), vh = Math.max(1f, getHeight());
+        float sx = (surf != null && surf.getWidth() > 0) ? viewX * ((float) surf.getWidth() / vw) : viewX;
+        float sy = (surf != null && surf.getHeight() > 0) ? viewY * ((float) surf.getHeight() / vh) : viewY;
+        if (surf != null) {
+            long now = android.os.SystemClock.uptimeMillis();
+            android.view.MotionEvent me = android.view.MotionEvent.obtain(now, now, act, sx, sy, 0);
+            me.setSource(android.view.InputDevice.SOURCE_MOUSE);
+            try {
+                java.lang.reflect.Method m = android.view.MotionEvent.class.getMethod("setButtonState", int.class);
+                m.invoke(me, btn == 3 ? android.view.MotionEvent.BUTTON_SECONDARY : (btn == 1 ? android.view.MotionEvent.BUTTON_PRIMARY : 0));
+            } catch (Exception e) {}
+            surf.dispatchTouchEvent(me);
+            me.recycle();
+        }
+        SDLActivity.onNativeMouse(btn, act, sx, sy, false);
+    }"""
+
+assert old_fn in ts, "old_fn not found"
+open(t, "w").write(ts.replace(old_fn, new_fn, 1))
+'
+
 
 

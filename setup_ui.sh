@@ -347,11 +347,14 @@ public class TouchOverlayView extends View {
         float x = e.getX(ix), y = e.getY(ix);
 
         if (!hudVis) {
-            if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) SDLActivity.onNativeMouse(0, MotionEvent.ACTION_MOVE, x, y, false);
-            else if (a == MotionEvent.ACTION_UP) {
-                SDLActivity.onNativeMouse(0, MotionEvent.ACTION_MOVE, x, y, false);
-                SDLActivity.onNativeMouse(1, MotionEvent.ACTION_DOWN, x, y, false);
-                SDLActivity.onNativeMouse(1, MotionEvent.ACTION_UP, x, y, false);
+            cX = x; cY = y;
+            if (a == MotionEvent.ACTION_DOWN) {
+                SDLActivity.onNativeMouse(0, MotionEvent.ACTION_MOVE, cX, cY, false);
+                SDLActivity.onNativeMouse(1, MotionEvent.ACTION_DOWN, cX, cY, false);
+            } else if (a == MotionEvent.ACTION_MOVE) {
+                SDLActivity.onNativeMouse(1, MotionEvent.ACTION_MOVE, cX, cY, false);
+            } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                SDLActivity.onNativeMouse(1, MotionEvent.ACTION_UP, cX, cY, false);
             }
             return true;
         }

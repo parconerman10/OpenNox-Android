@@ -73,7 +73,11 @@ public class NoxLauncherActivity extends SDLActivity {
         File nox = new File(dl, "noxrpg");
         if (!nox.exists()) nox.mkdirs();
         gameDataPath = nox.getAbsolutePath();
-        try { Os.setenv("NOX_DATA_DIR", gameDataPath, true); } catch (Exception e) {}
+        try {
+            Os.setenv("NOX_DATA_DIR", gameDataPath, true);
+            Os.setenv("SDL_HINT_TOUCH_MOUSE_EVENTS", "1", true);
+            Os.setenv("SDL_HINT_MOUSE_TOUCH_EVENTS", "0", true);
+        } catch (Exception e) {}
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             WindowManager.LayoutParams lp = getWindow().getAttributes();

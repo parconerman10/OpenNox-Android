@@ -944,5 +944,14 @@ assert old_fn in ts, "old_fn not found"
 open(t, "w").write(ts.replace(old_fn, new_fn, 1))
 '
 
+python3 -c '
+t = "app/src/main/java/com/opennox/android/TouchOverlayView.java"
+ts = open(t).read()
+ts = ts.replace("sendSurfaceMouse(3,", "sendSurfaceMouse(2,")
+ts = ts.replace("btn == 3", "btn == 2")
+ts = ts.replace(", 3, false, true", ", 2, false, true")
+open(t, "w").write(ts)
+'
+
 
 

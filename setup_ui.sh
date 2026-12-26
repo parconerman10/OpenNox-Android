@@ -102,14 +102,24 @@ public class NoxLauncherActivity extends SDLActivity {
         if (root != null) {
             // Hidden EditText with pre-filled spaces so Android keyboard Backspace ALWAYS triggers deleteSurroundingText!
             keyInputBox = new EditText(this) {
-                @Override
-                public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
+    @Override
+    public InputConnection onCreateInputConnection(EditorInfo outAttrs) {                
                     InputConnection ic = super.onCreateInputConnection(outAttrs);
                     return new BaseInputConnection(this, false) {
                         @Override public boolean commitText(CharSequence text, int pos) {
-                            sendText(text);
-                            return true;
-                        }
+                            if (text != null) {
+                                for (int i = 0; i < text.length(); i++) {
+                                    char c = text.charAt(i);
+                                    int k = 0;
+                                    if (c >= 'a' && c <= 'z') k = KeyEvent.KEYCODE_A + (c - 'a');
+                                    else if (c >= 'A' && c <= 'Z') { SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_SHIFT_LEFT); k = KeyEvent.KEYCODE_A + (c - 'A'); }
+                                    else if (c >= '0' && c <= '9') k = KeyEvent.KEYCODE_0 + (c - '0');
+                                    else if (c == ' ') k = KeyEvent.KEYCODE_SPACE;
+                                    else if (c == '\n') k = KeyEvent.KEYCODE_ENTER;
+                                    if (k != 0) { SDLActivity.onNativeKeyDown(k); SDLActivity.onNativeKeyUp(k); }
+                                    if (c >= 'A' && c <= 'Z') SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_SHIFT_LEFT);
+                                }
+                            }
                         @Override public boolean deleteSurroundingText(int before, int after) {
                             int count = Math.max(1, before);
                             for (int i = 0; i < count; i++) {

@@ -212,6 +212,29 @@ public class NoxLauncherActivity extends SDLActivity {
 
     private void sendText(CharSequence text) {
         if (text == null) return;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            int k = 0;
+            if (c >= 'a' && c <= 'z') k = KeyEvent.KEYCODE_A + (c - 'a');
+            else if (c >= 'A' && c <= 'Z') { SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_SHIFT_LEFT); k = KeyEvent.KEYCODE_A + (c - 'A'); }
+            else if (c >= '0' && c <= '9') k = KeyEvent.KEYCODE_0 + (c - '0');
+            else if (c == ' ') k = KeyEvent.KEYCODE_SPACE;
+            else if (c == '\n') k = KeyEvent.KEYCODE_ENTER;
+            if (k != 0) { SDLActivity.onNativeKeyDown(k); SDLActivity.onNativeKeyUp(k); }
+            if (c >= 'A' && c <= 'Z') SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_SHIFT_LEFT);
+        }
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideSystemUI(); }
+    private void hideSystemUI() {
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN);
+    }
+    @Override protected String getMainSharedObject() { return "libopennox.so"; }
+    @Override protected String__ARR__ getLibraries() { return new String__ARR__{"SDL2", "openal", "opennox"}; }
+    @Override protected String__ARR__ getArguments() { return new String__ARR__{"-data=" + gameDataPath, "-config=" + gameDataPath + "/opennox.yml", "-fullscreen"}; }
+}
+EOF
+
 cat << 'EOF' > app/src/main/java/com/opennox/android/TouchOverlayView.java
 package com.opennox.android;
 
@@ -379,7 +402,7 @@ public class TouchOverlayView extends View {
 
         for (Btn b : btns) { b.cx = prefs.getFloat("x_" + b.id, b.cx); b.cy = prefs.getFloat("y_" + b.id, b.cy); }
     }
-        @Override
+    @Override
     protected void onDraw(Canvas c) {
         super.onDraw(c);
         if (!hudVis) return;

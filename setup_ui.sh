@@ -441,7 +441,6 @@ public class TouchOverlayView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
-    protected void onDraw(Canvas c) {
         super.onDraw(c);
         if (!hudVis) return;
         cp.setColor(Color.argb(80, 255, 255, 255)); c.drawCircle(sbX, sbY, sbR, cp);

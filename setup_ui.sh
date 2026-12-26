@@ -117,10 +117,12 @@ public class NoxLauncherActivity extends SDLActivity {
                                     else if (c == ' ') k = KeyEvent.KEYCODE_SPACE;
                                     else if (c == '\n') k = KeyEvent.KEYCODE_ENTER;
                                     if (k != 0) { SDLActivity.onNativeKeyDown(k); SDLActivity.onNativeKeyUp(k); }
-                                    if (c >= 'A' && c <= 'Z') SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_SHIFT_LEFT);
+                                         if (c >= 'A' && c <= 'Z') SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_SHIFT_LEFT);
                                 }
                             }
-                        @Override public boolean deleteSurroundingText(int before, int after) {
+                            return true;
+                        }
+                        @Override public boolean deleteSurroundingText(int before, int after) {                               
                             int count = Math.max(1, before);
                             for (int i = 0; i < count; i++) {
                                 SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_DEL);

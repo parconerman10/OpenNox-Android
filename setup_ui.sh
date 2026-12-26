@@ -62,9 +62,9 @@ import java.io.File;
 
 public class NoxLauncherActivity extends SDLActivity {
     private TouchOverlayView touchOverlay;
-    private TextView watermarkText, mode1Btn, mode2Btn, editBtn, keyBtn;
+    private TextView watermarkText, modeToggleBtn, editBtn, keyBtn;
     private View hiddenKeyTarget;
-    private boolean isControlsMode = false, isEditMode = false;
+    private boolean isControlsMode = false, isEditMode = false, isKeyboardOpen = false;
     private String gameDataPath;
 
     @Override
@@ -135,27 +135,20 @@ public class NoxLauncherActivity extends SDLActivity {
             bp.addRule(RelativeLayout.CENTER_HORIZONTAL);
             bp.topMargin = 10;
 
-            mode1Btn = makeBtn(" 1 ", Color.BLACK, Color.argb(220, 255, 215, 80));
-            mode2Btn = makeBtn(" 2 ", Color.WHITE, Color.argb(170, 20, 20, 20));
-            editBtn = makeBtn("EDIT", Color.YELLOW, Color.argb(170, 40, 30, 10));
+            modeToggleBtn = makeBtn(" 1 ", Color.BLACK, Color.argb(225, 255, 215, 80));
+            editBtn = makeBtn("EDIT", Color.YELLOW, Color.argb(180, 40, 30, 10));
             editBtn.setVisibility(View.GONE);
-            keyBtn = makeBtn("ABC", Color.CYAN, Color.argb(170, 15, 35, 45));
+            keyBtn = makeBtn("ABC", Color.CYAN, Color.argb(180, 15, 35, 45));
 
             LinearLayout.LayoutParams lpBtn = new LinearLayout.LayoutParams(-2, -2);
-            lpBtn.leftMargin = 8;
-            bar.addView(mode1Btn);
-            bar.addView(mode2Btn, lpBtn);
+            lpBtn.leftMargin = 10;
+            bar.addView(modeToggleBtn);
             bar.addView(editBtn, lpBtn);
             bar.addView(keyBtn, lpBtn);
             root.addView(bar, bp);
 
-            mode1Btn.setOnClickListener(v -> setMode(false));
-            mode2Btn.setOnClickListener(v -> setMode(true));
-            keyBtn.setOnClickListener(v -> {
-                hiddenKeyTarget.requestFocus();
-                InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-                if (imm != null) imm.showSoftInput(hiddenKeyTarget, InputMethodManager.SHOW_FORCED);
-            });
+            modeToggleBtn.setOnClickListener(v -> toggleMode());
+            keyBtn.setOnClickListener(v -> toggleKeyboard());
             editBtn.setOnClickListener(v -> {
                 isEditMode = !isEditMode;
                 touchOverlay.setEditMode(isEditMode);
@@ -170,20 +163,46 @@ public class NoxLauncherActivity extends SDLActivity {
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         tv.setBackgroundColor(bg);
-        tv.setPadding(22, 10, 22, 10);
+        tv.setPadding(24, 10, 24, 10);
         return tv;
     }
 
-    private void setMode(boolean ctrl) {
-        isControlsMode = ctrl;
-        touchOverlay.setHudVisible(ctrl);
-        mode1Btn.setTextColor(ctrl ? Color.WHITE : Color.BLACK);
-        mode1Btn.setBackgroundColor(ctrl ? Color.argb(170, 20, 20, 20) : Color.argb(220, 255, 215, 80));
-        mode2Btn.setTextColor(ctrl ? Color.BLACK : Color.WHITE);
-        mode2Btn.setBackgroundColor(ctrl ? Color.argb(220, 255, 215, 80) : Color.argb(170, 20, 20, 20));
-        editBtn.setVisibility(ctrl ? View.VISIBLE : View.GONE);
-        watermarkText.setVisibility(ctrl ? View.GONE : View.VISIBLE);
-        if (!ctrl) { isEditMode = false; touchOverlay.setEditMode(false); editBtn.setText("EDIT"); }
+    private void toggleMode() {
+        isControlsMode = !isControlsMode;
+        touchOverlay.setHudVisible(isControlsMode);
+        if (isControlsMode) {
+            modeToggleBtn.setText(" 2 ");
+            modeToggleBtn.setTextColor(Color.WHITE);
+            modeToggleBtn.setBackgroundColor(Color.argb(225, 200, 45, 45));
+            editBtn.setVisibility(View.VISIBLE);
+            watermarkText.setVisibility(View.GONE);
+        } else {
+            modeToggleBtn.setText(" 1 ");
+            modeToggleBtn.setTextColor(Color.BLACK);
+            modeToggleBtn.setBackgroundColor(Color.argb(225, 255, 215, 80));
+            isEditMode = false;
+            touchOverlay.setEditMode(false);
+            editBtn.setText("EDIT");
+            editBtn.setVisibility(View.GONE);
+            watermarkText.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void toggleKeyboard() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm == null) return;
+        isKeyboardOpen = !isKeyboardOpen;
+        if (isKeyboardOpen) {
+            hiddenKeyTarget.requestFocus();
+            imm.showSoftInput(hiddenKeyTarget, InputMethodManager.SHOW_FORCED);
+            keyBtn.setBackgroundColor(Color.argb(230, 0, 180, 215));
+            keyBtn.setTextColor(Color.BLACK);
+        } else {
+            imm.hideSoftInputFromWindow(hiddenKeyTarget.getWindowToken(), 0);
+            keyBtn.setBackgroundColor(Color.argb(180, 15, 35, 45));
+            keyBtn.setTextColor(Color.CYAN);
+            hideSystemUI();
+        }
     }
 
     private void sendText(CharSequence text) {

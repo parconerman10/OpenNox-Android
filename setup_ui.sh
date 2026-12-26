@@ -438,7 +438,6 @@ public class TouchOverlayView extends View {
 
         for (Btn b : btns) { b.cx = prefs.getFloat("x_" + b.id, b.cx); b.cy = prefs.getFloat("y_" + b.id, b.cy); }
     }
-    }
 
     @Override
     protected void onDraw(Canvas c) {

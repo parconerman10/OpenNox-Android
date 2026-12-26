@@ -894,9 +894,14 @@ public class TouchOverlayView extends View {
     }
 }
 """
-
 lb, rb = chr(91), chr(93)
 new_touch = new_touch.replace("_" + "_ARR_" + "_", lb + rb).replace("_" + "_IDX_" + "_", lb + "i" + rb)
 open(t, "w").write(new_touch)
+
+j = "app/src/main/java/com/opennox/android/NoxLauncherActivity.java"
+js = open(j).read().replace("_" + "_ARR_" + "_", lb + rb).replace("_" + "_IDX_" + "_", lb + "i" + rb)
+open(j, "w").write(js)
 '
-                   
+
+
+

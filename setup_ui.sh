@@ -956,12 +956,19 @@ python3 - << 'EOF'
 t = "app/src/main/java/com/opennox/android/TouchOverlayView.java"
 new_touch = """package com.opennox.android;
 
-import android.content.*;
-import android.graphics.*;
-import android.view.*;
-import org.libsdl.app.SDLActivity;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.view.MotionEvent;
+import android.view.View;
 import java.lang.reflect.Field;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.libsdl.app.SDLActivity;
 
 public class TouchOverlayView extends View {
     public static native void nativeMouseBtn(int btn, int down, int x, int y);
@@ -991,15 +998,33 @@ public class TouchOverlayView extends View {
     private final Paint cp = new Paint(1), sp = new Paint(1), tp = new Paint(1);
     private View cachedSurface = null;
 
+    private int cCol() {
+        if (clsIdx == 1) return Color.argb(185, 45, 165, 75);
+        if (clsIdx == 2) return Color.argb(185, 55, 115, 220);
+        return Color.argb(185, 200, 50, 50);
+    }
+
+    private int[] getStickGameCoords(float powerScale) {
+        View surf = getSdlSurface();
+        float gw = (surf != null && surf.getWidth() > 0) ? surf.getWidth() : 800f;
+        float gh = (surf != null && surf.getHeight() > 0) ? surf.getHeight() : 600f;
+        float cx = gw * 0.5f;
+        float cy = gh * 0.48f;
+        float rad = Math.min(gw, gh) * 0.36f * powerScale;
+        return new int[]{(int) (cx + stkNx * rad), (int) (cy + stkNy * rad)};
+    }
+
     private final Runnable runLoop = new Runnable() {
         @Override
         public void run() {
             if (hudVis && !edit && stkAct && stkPwr > 0.08f) {
-                int gx = (int) (400 + stkNx * 220 * stkPwr);
-                int gy = (int) (290 + stkNy * 180 * stkPwr);
-                nativeMouseMove(gx, gy, gx - lastGx, gy - lastGy);
-                lastGx = gx; lastGy = gy;
-                postDelayed(this, 20);
+                int[] gc = getStickGameCoords(Math.max(0.25f, stkPwr));
+                nativeMouseMove(gc[0], gc[1], gc[0] - lastGx, gc[1] - lastGy);
+                lastGx = gc[0]; lastGy = gc[1];
+                if (stkPwr > 0.18f) {
+                    nativeMouseBtn(3, 1, gc[0], gc[1]);
+                }
+                postDelayed(this, 25);
             }
         }
     };
@@ -1051,11 +1076,6 @@ public class TouchOverlayView extends View {
         }
         invalidate();
     }
-
-    private int cCol() {
-        return clsIdx == 0 ? Color.argb(185, 210, 40, 40) : (clsIdx == 1 ? Color.argb(185, 35, 175, 65) : Color.argb(185, 40, 105, 225));
-    }
-
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
         super.onSizeChanged(w, h, ow, oh);
@@ -1161,13 +1181,12 @@ public class TouchOverlayView extends View {
                     int nc = cCol();
                     for (Btn hb : btns) if (hb.cls) hb.col = nc;
                 } else {
-                    int gx = (int) (400 + stkNx * 220);
-                    int gy = (int) (290 + stkNy * 180);
+                    int[] gc = getStickGameCoords(0.8f);
                     if (b.scan != 0) nativeKey(b.scan, b.sym, 1);
                     if (b.mb != 0) {
-                        nativeMouseMove(gx, gy, gx - lastGx, gy - lastGy);
-                        lastGx = gx; lastGy = gy;
-                        nativeMouseBtn(b.mb, 1, gx, gy);
+                        nativeMouseMove(gc[0], gc[1], gc[0] - lastGx, gc[1] - lastGy);
+                        lastGx = gc[0]; lastGy = gc[1];
+                        nativeMouseBtn(b.mb, 1, gc[0], gc[1]);
                     }
                 }
                 invalidate();
@@ -1196,10 +1215,9 @@ public class TouchOverlayView extends View {
                 } else {
                     Btn b = ptrs.get(pid);
                     if (b != null && b.mb != 0) {
-                        int gx = (int) (400 + stkNx * 220);
-                        int gy = (int) (290 + stkNy * 180);
-                        nativeMouseMove(gx, gy, gx - lastGx, gy - lastGy);
-                        lastGx = gx; lastGy = gy;
+                        int[] gc = getStickGameCoords(0.8f);
+                        nativeMouseMove(gc[0], gc[1], gc[0] - lastGx, gc[1] - lastGy);
+                        lastGx = gc[0]; lastGy = gc[1];
                         handled = true;
                     }
                 }
@@ -1251,18 +1269,16 @@ public class TouchOverlayView extends View {
             stkNx = dx / dist;
             stkNy = dy / dist;
         }
-        int gx = (int) (400 + stkNx * 240 * Math.max(0.25f, stkPwr));
-        int gy = (int) (290 + stkNy * 190 * Math.max(0.25f, stkPwr));
-        nativeMouseMove(gx, gy, gx - lastGx, gy - lastGy);
-        lastGx = gx; lastGy = gy;
-        if (stkPwr > 0.20f && wasPwr <= 0.20f) {
-            nativeMouseBtn(3, 1, gx, gy);
-        } else if (stkPwr <= 0.20f && wasPwr > 0.20f) {
-            nativeMouseBtn(3, 0, gx, gy);
+        int[] gc = getStickGameCoords(Math.max(0.25f, stkPwr));
+        nativeMouseMove(gc[0], gc[1], gc[0] - lastGx, gc[1] - lastGy);
+        lastGx = gc[0]; lastGy = gc[1];
+        if (stkPwr > 0.18f && wasPwr <= 0.18f) {
+            nativeMouseBtn(3, 1, gc[0], gc[1]);
+        } else if (stkPwr <= 0.18f && wasPwr > 0.18f) {
+            nativeMouseBtn(3, 0, gc[0], gc[1]);
         }
     }
 }
- """
+"""
 open(t, "w").write(new_touch)
 EOF
-       

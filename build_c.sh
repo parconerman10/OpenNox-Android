@@ -275,7 +275,7 @@ static SDL_Window* get_nox_win(void) {
 
 JNIEXPORT void JNICALL
 Java_com_opennox_android_TouchOverlayView_nativeAnalog(JNIEnv* env, jclass cls, jfloat nx, jfloat ny, jint moveHold) {
-    SDL_SetHint(SDL_HINT_ANDROID_SEPARATE_MOUSE_AND_TOUCH, "1");
+    SDL_SetHint("SDL_ANDROID_SEPARATE_MOUSE_AND_TOUCH", "1");
     SDL_Window* w = get_nox_win();
     int ww = 800, wh = 600;
     if (w) SDL_GetWindowSize(w, &ww, &wh);
@@ -294,7 +294,7 @@ Java_com_opennox_android_TouchOverlayView_nativeAnalog(JNIEnv* env, jclass cls, 
     mev.type = SDL_MOUSEMOTION;
     mev.motion.timestamp = SDL_GetTicks();
     mev.motion.windowID = wid;
-    mev.motion.state = moveHold ? SDL_BUTTON_RMASK : SDL_GetMouseState(NULL, NULL);
+    mev.motion.state = moveHold ? SDL_BUTTON(SDL_BUTTON_RIGHT) : SDL_GetMouseState(NULL, NULL);
     mev.motion.x = tx;
     mev.motion.y = ty;
     SDL_PushEvent(&mev);
@@ -331,7 +331,7 @@ Java_com_opennox_android_TouchOverlayView_nativeAnalog(JNIEnv* env, jclass cls, 
 
 JNIEXPORT void JNICALL
 Java_com_opennox_android_TouchOverlayView_nativeMouseBtn(JNIEnv* env, jclass cls, jint btn, jint down, jfloat nx, jfloat ny) {
-    SDL_SetHint(SDL_HINT_ANDROID_SEPARATE_MOUSE_AND_TOUCH, "1");
+    SDL_SetHint("SDL_ANDROID_SEPARATE_MOUSE_AND_TOUCH", "1");
     SDL_Window* w = get_nox_win();
     int ww = 800, wh = 600;
     if (w) SDL_GetWindowSize(w, &ww, &wh);

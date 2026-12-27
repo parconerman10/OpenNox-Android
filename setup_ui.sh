@@ -1161,15 +1161,25 @@ public class TouchOverlayView extends View {
                     int nc = cCol();
                     for (Btn hb : btns) if (hb.cls) hb.col = nc;
                 } else {
-                    int gx = (int) (400 + stkNx * 200);
-                    int gy = (int) (290 + stkNy * 160);
+                    int gx = (int) (400 + stkNx * 220);
+                    int gy = (int) (290 + stkNy * 180);
                     if (b.scan != 0) nativeKey(b.scan, b.sym, 1);
                     if (b.mb != 0) {
                         nativeMouseMove(gx, gy, gx - lastGx, gy - lastGy);
-                                                lastGx = gx; lastGy = gy;
+                        lastGx = gx; lastGy = gy;
                         nativeMouseBtn(b.mb, 1, gx, gy);
                     }
                 }
+                invalidate();
+                return true;
+            }
+
+            if (!stkAct && x < getWidth() * 0.45f) {
+                stkAct = true;
+                stkId = id;
+                updateStick(x, y);
+                removeCallbacks(runLoop);
+                post(runLoop);
                 invalidate();
                 return true;
             }
@@ -1179,19 +1189,38 @@ public class TouchOverlayView extends View {
             boolean handled = false;
             for (int i = 0; i < e.getPointerCount(); i++) {
                 int pid = e.getPointerId(i);
-                Btn b = ptrs.get(pid);
-                if (b != null && b.mb != 0) {
-                    int gx = (int) (400 + stkNx * 200);
-                    int gy = (int) (290 + stkNy * 160);
-                    nativeMouseMove(gx, gy, gx - lastGx, gy - lastGy);
-                    lastGx = gx; lastGy = gy;
+                float px = e.getX(i), py = e.getY(i);
+                if (stkAct && pid == stkId) {
+                    updateStick(px, py);
                     handled = true;
+                } else {
+                    Btn b = ptrs.get(pid);
+                    if (b != null && b.mb != 0) {
+                        int gx = (int) (400 + stkNx * 220);
+                        int gy = (int) (290 + stkNy * 180);
+                        nativeMouseMove(gx, gy, gx - lastGx, gy - lastGy);
+                        lastGx = gx; lastGy = gy;
+                        handled = true;
+                    }
                 }
             }
-            if (handled) return true;
+            if (handled) {
+                invalidate();
+                return true;
+            }
         }
 
         if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_POINTER_UP || a == MotionEvent.ACTION_CANCEL) {
+            if (stkAct && id == stkId) {
+                stkAct = false;
+                stkId = -1;
+                skX = sbX; skY = sbY;
+                stkPwr = 0f;
+                removeCallbacks(runLoop);
+                nativeMouseBtn(3, 0, lastGx, lastGy);
+                invalidate();
+                return true;
+            }
             Btn b = ptrs.remove(id);
             if (b != null) {
                 b.prs = false;
@@ -1204,8 +1233,36 @@ public class TouchOverlayView extends View {
 
         return false;
     }
+
+    private void updateStick(float x, float y) {
+        float dx = x - sbX, dy = y - sbY;
+        float dist = (float) Math.hypot(dx, dy);
+        float maxR = sbR > 0 ? sbR : 100f;
+        if (dist > maxR) {
+            skX = sbX + (dx / dist) * maxR;
+            skY = sbY + (dy / dist) * maxR;
+        } else {
+            skX = x;
+            skY = y;
+        }
+        float wasPwr = stkPwr;
+        stkPwr = Math.min(1f, dist / maxR);
+        if (dist > 1f) {
+            stkNx = dx / dist;
+            stkNy = dy / dist;
+        }
+        int gx = (int) (400 + stkNx * 220 * Math.max(0.3f, stkPwr));
+        int gy = (int) (290 + stkNy * 180 * Math.max(0.3f, stkPwr));
+        nativeMouseMove(gx, gy, gx - lastGx, gy - lastGy);
+        lastGx = gx; lastGy = gy;
+        if (stkPwr > 0.25f && wasPwr <= 0.25f) {
+            nativeMouseBtn(3, 1, gx, gy);
+        } else if (stkPwr <= 0.25f && wasPwr > 0.25f) {
+            nativeMouseBtn(3, 0, gx, gy);
+        }
+    }
 }
-"""
+ """
 open(t, "w").write(new_touch)
 EOF
-
+       

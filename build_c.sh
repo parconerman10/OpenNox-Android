@@ -266,58 +266,101 @@ package main
 #include <jni.h>
 #include <SDL.h>
 
-static Uint32 get_nox_win_id(void) {
+static SDL_Window* get_nox_win(void) {
     SDL_Window* w = SDL_GL_GetCurrentWindow();
     if (!w) w = SDL_GetMouseFocus();
     if (!w) w = SDL_GetKeyboardFocus();
-    return w ? SDL_GetWindowID(w) : 1;
+    return w;
 }
 
 JNIEXPORT void JNICALL
-Java_com_opennox_android_TouchOverlayView_nativeMouseBtn(JNIEnv* env, jclass cls, jint btn, jint down, jint x, jint y) {
-    SDL_Window* w = SDL_GL_GetCurrentWindow();
-    if (w) SDL_WarpMouseInWindow(w, x, y);
+Java_com_opennox_android_TouchOverlayView_nativeAnalog(JNIEnv* env, jclass cls, jfloat nx, jfloat ny, jint moveHold) {
+    SDL_SetHint(SDL_HINT_ANDROID_SEPARATE_MOUSE_AND_TOUCH, "1");
+    SDL_Window* w = get_nox_win();
+    int ww = 800, wh = 600;
+    if (w) SDL_GetWindowSize(w, &ww, &wh);
+    int tx = (int)(ww * 0.50f + nx * (ww * 0.32f));
+    int ty = (int)(wh * 0.48f + ny * (wh * 0.36f));
+    if (tx < 2) tx = 2;
+    if (tx > ww - 2) tx = ww - 2;
+    if (ty < 2) ty = 2;
+    if (ty > wh - 2) ty = wh - 2;
+
+    if (w) SDL_WarpMouseInWindow(w, tx, ty);
+
+    Uint32 wid = w ? SDL_GetWindowID(w) : 1;
+    SDL_Event mev;
+    SDL_zero(mev);
+    mev.type = SDL_MOUSEMOTION;
+    mev.motion.timestamp = SDL_GetTicks();
+    mev.motion.windowID = wid;
+    mev.motion.state = moveHold ? SDL_BUTTON_RMASK : SDL_GetMouseState(NULL, NULL);
+    mev.motion.x = tx;
+    mev.motion.y = ty;
+    SDL_PushEvent(&mev);
+
+    static int was_holding = 0;
+    if (moveHold && !was_holding) {
+        SDL_Event bev;
+        SDL_zero(bev);
+        bev.type = SDL_MOUSEBUTTONDOWN;
+        bev.button.timestamp = SDL_GetTicks();
+        bev.button.windowID = wid;
+        bev.button.button = SDL_BUTTON_RIGHT;
+        bev.button.state = SDL_PRESSED;
+        bev.button.clicks = 1;
+        bev.button.x = tx;
+        bev.button.y = ty;
+        SDL_PushEvent(&bev);
+        was_holding = 1;
+    } else if (!moveHold && was_holding) {
+        SDL_Event bev;
+        SDL_zero(bev);
+        bev.type = SDL_MOUSEBUTTONUP;
+        bev.button.timestamp = SDL_GetTicks();
+        bev.button.windowID = wid;
+        bev.button.button = SDL_BUTTON_RIGHT;
+        bev.button.state = SDL_RELEASED;
+        bev.button.clicks = 1;
+        bev.button.x = tx;
+        bev.button.y = ty;
+        SDL_PushEvent(&bev);
+        was_holding = 0;
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_opennox_android_TouchOverlayView_nativeMouseBtn(JNIEnv* env, jclass cls, jint btn, jint down, jfloat nx, jfloat ny) {
+    SDL_SetHint(SDL_HINT_ANDROID_SEPARATE_MOUSE_AND_TOUCH, "1");
+    SDL_Window* w = get_nox_win();
+    int ww = 800, wh = 600;
+    if (w) SDL_GetWindowSize(w, &ww, &wh);
+    int tx = (int)(ww * 0.50f + nx * (ww * 0.32f));
+    int ty = (int)(wh * 0.48f + ny * (wh * 0.36f));
+    if (w) SDL_WarpMouseInWindow(w, tx, ty);
+
     SDL_Event ev;
     SDL_zero(ev);
     ev.type = down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
     ev.button.timestamp = SDL_GetTicks();
-    ev.button.windowID = get_nox_win_id();
-    ev.button.which = 0;
+    ev.button.windowID = w ? SDL_GetWindowID(w) : 1;
     ev.button.button = (Uint8)btn;
     ev.button.state = down ? SDL_PRESSED : SDL_RELEASED;
     ev.button.clicks = 1;
-    ev.button.x = x;
-    ev.button.y = y;
-    SDL_PushEvent(&ev);
-}
-
-JNIEXPORT void JNICALL
-Java_com_opennox_android_TouchOverlayView_nativeMouseMove(JNIEnv* env, jclass cls, jint x, jint y, jint dx, jint dy) {
-    SDL_Window* w = SDL_GL_GetCurrentWindow();
-    if (w) SDL_WarpMouseInWindow(w, x, y);
-    SDL_Event ev;
-    SDL_zero(ev);
-    ev.type = SDL_MOUSEMOTION;
-    ev.motion.timestamp = SDL_GetTicks();
-    ev.motion.windowID = get_nox_win_id();
-    ev.motion.which = 0;
-    ev.motion.state = SDL_GetMouseState(NULL, NULL);
-    ev.motion.x = x;
-    ev.motion.y = y;
-    ev.motion.xrel = dx;
-    ev.motion.yrel = dy;
+    ev.button.x = tx;
+    ev.button.y = ty;
     SDL_PushEvent(&ev);
 }
 
 JNIEXPORT void JNICALL
 Java_com_opennox_android_TouchOverlayView_nativeKey(JNIEnv* env, jclass cls, jint scancode, jint keycode, jint down) {
+    SDL_Window* w = get_nox_win();
     SDL_Event ev;
     SDL_zero(ev);
     ev.type = down ? SDL_KEYDOWN : SDL_KEYUP;
     ev.key.timestamp = SDL_GetTicks();
-    ev.key.windowID = get_nox_win_id();
+    ev.key.windowID = w ? SDL_GetWindowID(w) : 1;
     ev.key.state = down ? SDL_PRESSED : SDL_RELEASED;
-    ev.key.repeat = 0;
     ev.key.keysym.scancode = (SDL_Scancode)scancode;
     ev.key.keysym.sym = (SDL_Keycode)keycode;
     SDL_PushEvent(&ev);
@@ -325,14 +368,3 @@ Java_com_opennox_android_TouchOverlayView_nativeKey(JNIEnv* env, jclass cls, jin
 */
 import "C"
 EOF
-
-export PKG_CONFIG_PATH="${ROOT}/native-deps/pkgconfig"
-export CGO_CFLAGS_ALLOW=".*"
-export CGO_LDFLAGS_ALLOW=".*"
-export CGO_ENABLED=1 GOOS=android GOARCH=arm GOARM=7
-export CC="$TC/armv7a-linux-androideabi24-clang"
-export CXX="$TC/armv7a-linux-androideabi24-clang++"
-export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O0 -D_FORTIFY_SOURCE=0 -Wno-everything"
-export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
-go build -mod=vendor -buildmode=c-shared \
-  -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox

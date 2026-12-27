@@ -952,7 +952,7 @@ ts = ts.replace("btn == 3", "btn == 2")
 ts = ts.replace(", 3, false, true", ", 2, false, true")
 open(t, "w").write(ts)
 '
-python3 - << 'EOF'
+ python3 - << 'EOF'
 t = "app/src/main/java/com/opennox/android/TouchOverlayView.java"
 new_touch = """package com.opennox.android;
 
@@ -992,7 +992,7 @@ public class TouchOverlayView extends View {
     private int setIdx = 1, clsIdx = 0, stkId = -1;
     private float sbX, sbY, sbR, skX, skY;
     private float stkNx = 0f, stkNy = 0f, stkPwr = 0f;
-    private float lastNx = 0.5f, lastNy = 0.48f;
+    private float lastPx = 400f, lastPy = 300f;
     private final Paint cp = new Paint(1), sp = new Paint(1), tp = new Paint(1);
     private View cachedSurface = null;
     private Method mOnNativeMouse5 = null;
@@ -1004,7 +1004,7 @@ public class TouchOverlayView extends View {
         return Color.argb(185, 200, 50, 50);
     }
 
-    private void sdlMouse(int button, int action, float normX, float normY) {
+    private void sdlMouse(int androidButton, int action, float px, float py) {
         try {
             if (mOnNativeMouse5 == null && mOnNativeMouse4 == null) {
                 for (Method m : SDLActivity.class.getDeclaredMethods()) {
@@ -1016,36 +1016,42 @@ public class TouchOverlayView extends View {
                 }
             }
             if (mOnNativeMouse5 != null) {
-                mOnNativeMouse5.invoke(null, button, action, normX, normY, false);
+                mOnNativeMouse5.invoke(null, androidButton, action, px, py, false);
             } else if (mOnNativeMouse4 != null) {
-                mOnNativeMouse4.invoke(null, button, action, normX, normY);
+                mOnNativeMouse4.invoke(null, androidButton, action, px, py);
             }
         } catch (Exception ignored) {}
     }
 
     private void sdlKey(int androidKeyCode, boolean down) {
         if (androidKeyCode == 0) return;
+        View surf = getSdlSurface();
+        if (surf != null && !surf.hasFocus()) surf.requestFocus();
         if (down) SDLActivity.onNativeKeyDown(androidKeyCode);
         else SDLActivity.onNativeKeyUp(androidKeyCode);
     }
 
-    private float[] getStickNormCoords(float powerScale) {
-        float nx = 0.50f + stkNx * 0.28f * powerScale;
-        float ny = 0.48f + stkNy * 0.34f * powerScale;
-        nx = Math.max(0.05f, Math.min(0.95f, nx));
-        ny = Math.max(0.05f, Math.min(0.95f, ny));
-        return new float[]{nx, ny};
+    private float[] getStickPixelCoords(float powerScale) {
+        View surf = getSdlSurface();
+        float gw = (surf != null && surf.getWidth() > 0) ? surf.getWidth() : Math.max(1f, getWidth());
+        float gh = (surf != null && surf.getHeight() > 0) ? surf.getHeight() : Math.max(1f, getHeight());
+        float cx = gw * 0.50f;
+        float cy = gh * 0.48f;
+        float rad = Math.min(gw, gh) * 0.35f * powerScale;
+        float px = Math.max(2f, Math.min(gw - 2f, cx + stkNx * rad));
+        float py = Math.max(2f, Math.min(gh - 2f, cy + stkNy * rad));
+        return new float[]{px, py};
     }
 
     private final Runnable runLoop = new Runnable() {
         @Override
         public void run() {
             if (hudVis && !edit && stkAct && stkPwr > 0.08f) {
-                float[] nc = getStickNormCoords(Math.max(0.25f, stkPwr));
-                lastNx = nc[0]; lastNy = nc[1];
-                sdlMouse(0, MotionEvent.ACTION_MOVE, lastNx, lastNy);
+                float[] pc = getStickPixelCoords(Math.max(0.25f, stkPwr));
+                lastPx = pc[0]; lastPy = pc[1];
+                sdlMouse(0, MotionEvent.ACTION_MOVE, lastPx, lastPy);
                 if (stkPwr > 0.18f) {
-                    sdlMouse(3, MotionEvent.ACTION_DOWN, lastNx, lastNy);
+                    sdlMouse(2, MotionEvent.ACTION_DOWN, lastPx, lastPy);
                 }
                 postDelayed(this, 30);
             }
@@ -1072,17 +1078,15 @@ public class TouchOverlayView extends View {
         return cachedSurface;
     }
 
-    private float[] toNormCoords(float viewX, float viewY) {
-        float vw = Math.max(1f, getWidth()), vh = Math.max(1f, getHeight());
-        return new float[]{Math.max(0f, Math.min(1f, viewX / vw)), Math.max(0f, Math.min(1f, viewY / vh))};
-    }
-
     public void setHudVisible(boolean v) {
         hudVis = v;
         if (!v) {
             removeCallbacks(runLoop);
             stkAct = false; stkId = -1; stkPwr = 0f;
-            sdlMouse(3, MotionEvent.ACTION_UP, lastNx, lastNy);
+            sdlMouse(2, MotionEvent.ACTION_UP, lastPx, lastPy);
+        } else {
+            View surf = getSdlSurface();
+            if (surf != null) surf.requestFocus();
         }
         invalidate();
     }
@@ -1190,12 +1194,12 @@ public class TouchOverlayView extends View {
                     int nc = cCol();
                     for (Btn hb : btns) if (hb.cls) hb.col = nc;
                 } else {
-                    float[] nc = getStickNormCoords(0.8f);
-                    lastNx = nc[0]; lastNy = nc[1];
+                    float[] pc = getStickPixelCoords(0.8f);
+                    lastPx = pc[0]; lastPy = pc[1];
                     if (b.keyCode != 0) sdlKey(b.keyCode, true);
                     if (b.mb != 0) {
-                        sdlMouse(0, MotionEvent.ACTION_MOVE, lastNx, lastNy);
-                        sdlMouse(b.mb, MotionEvent.ACTION_DOWN, lastNx, lastNy);
+                        sdlMouse(0, MotionEvent.ACTION_MOVE, lastPx, lastPy);
+                        sdlMouse(b.mb, MotionEvent.ACTION_DOWN, lastPx, lastPy);
                     }
                 }
                 invalidate();
@@ -1224,9 +1228,9 @@ public class TouchOverlayView extends View {
                 } else {
                     Btn b = ptrs.get(pid);
                     if (b != null && b.mb != 0) {
-                        float[] nc = getStickNormCoords(0.8f);
-                        lastNx = nc[0]; lastNy = nc[1];
-                        sdlMouse(0, MotionEvent.ACTION_MOVE, lastNx, lastNy);
+                        float[] pc = getStickPixelCoords(0.8f);
+                        lastPx = pc[0]; lastPy = pc[1];
+                        sdlMouse(0, MotionEvent.ACTION_MOVE, lastPx, lastPy);
                         handled = true;
                     }
                 }
@@ -1244,7 +1248,7 @@ public class TouchOverlayView extends View {
                 skX = sbX; skY = sbY;
                 stkPwr = 0f;
                 removeCallbacks(runLoop);
-                sdlMouse(3, MotionEvent.ACTION_UP, lastNx, lastNy);
+                sdlMouse(2, MotionEvent.ACTION_UP, lastPx, lastPy);
                 invalidate();
                 return true;
             }
@@ -1252,7 +1256,7 @@ public class TouchOverlayView extends View {
             if (b != null) {
                 b.prs = false;
                 if (b.keyCode != 0) sdlKey(b.keyCode, false);
-                if (b.mb != 0) sdlMouse(b.mb, MotionEvent.ACTION_UP, lastNx, lastNy);
+                if (b.mb != 0) sdlMouse(b.mb, MotionEvent.ACTION_UP, lastPx, lastPy);
                 invalidate();
                 return true;
             }
@@ -1278,17 +1282,16 @@ public class TouchOverlayView extends View {
             stkNx = dx / dist;
             stkNy = dy / dist;
         }
-        float[] nc = getStickNormCoords(Math.max(0.25f, stkPwr));
-        lastNx = nc[0]; lastNy = nc[1];
-        sdlMouse(0, MotionEvent.ACTION_MOVE, lastNx, lastNy);
+        float[] pc = getStickPixelCoords(Math.max(0.25f, stkPwr));
+        lastPx = pc[0]; lastPy = pc[1];
+        sdlMouse(0, MotionEvent.ACTION_MOVE, lastPx, lastPy);
         if (stkPwr > 0.18f && wasPwr <= 0.18f) {
-            sdlMouse(3, MotionEvent.ACTION_DOWN, lastNx, lastNy);
+            sdlMouse(2, MotionEvent.ACTION_DOWN, lastPx, lastPy);
         } else if (stkPwr <= 0.18f && wasPwr > 0.18f) {
-            sdlMouse(3, MotionEvent.ACTION_UP, lastNx, lastNy);
+            sdlMouse(2, MotionEvent.ACTION_UP, lastPx, lastPy);
         }
     }
 }
 """
 open(t, "w").write(new_touch)
 EOF
-

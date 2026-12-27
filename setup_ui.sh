@@ -952,6 +952,220 @@ ts = ts.replace("btn == 3", "btn == 2")
 ts = ts.replace(", 3, false, true", ", 2, false, true")
 open(t, "w").write(ts)
 '
+python3 -c '
+t = "app/src/main/java/com/opennox/android/TouchOverlayView.java"
+new_touch = """package com.opennox.android;
+
+import android.content.*;
+import android.graphics.*;
+import android.view.*;
+import org.libsdl.app.SDLActivity;
+import java.lang.reflect.Field;
+import java.util.*;
+
+public class TouchOverlayView extends View {
+    public static native void nativeMouseBtn(int btn, int down, int x, int y);
+    public static native void nativeMouseMove(int x, int y, int dx, int dy);
+    public static native void nativeKey(int scancode, int keycode, int down);
+
+    private static class Btn {
+        String id, lbl;
+        float cx, cy, r;
+        int col, scan, sym, mb;
+        boolean lmb, cls, prs = false;
+        Btn(String i, String l, float x, float y, float r, int c, int sc, int sy, int m, boolean lm, boolean cl) {
+            id = i; lbl = l; cx = x; cy = y; this.r = r; col = c; scan = sc; sym = sy; mb = m; lmb = lm; cls = cl;
+        }
+        boolean hit(float x, float y) { return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r * 1.25f; }
+    }
+
+    private final List<Btn> btns = new ArrayList<>();
+    private final Map<Integer, Btn> ptrs = new HashMap<>();
+    private final SharedPreferences prefs;
+    private boolean hudVis = false, edit = false, stkAct = false;
+    private Btn drag = null, setBtn = null, clsBtn = null;
+    private int setIdx = 1, clsIdx = 0, stkId = -1;
+    private float sbX, sbY, sbR, skX, skY;
+    private float stkNx = 0f, stkNy = 0f, stkPwr = 0f;
+    private int lastGx = 400, lastGy = 300;
+    private final Paint cp = new Paint(1), sp = new Paint(1), tp = new Paint(1);
+    private View cachedSurface = null;
+
+    private final Runnable runLoop = new Runnable() {
+        @Override
+        public void run() {
+            if (hudVis && !edit && stkAct && stkPwr > 0.08f) {
+                int gx = (int) (400 + stkNx * 220 * stkPwr);
+                int gy = (int) (290 + stkNy * 180 * stkPwr);
+                nativeMouseMove(gx, gy, gx - lastGx, gy - lastGy);
+                lastGx = gx; lastGy = gy;
+                postDelayed(this, 20);
+            }
+        }
+    };
+
+    public TouchOverlayView(Context c) {
+        super(c);
+        prefs = c.getSharedPreferences("nox_hud_v26", 0);
+        sp.setStyle(Paint.Style.STROKE);
+        sp.setStrokeWidth(3.5f);
+        tp.setColor(Color.WHITE);
+        tp.setTextAlign(Paint.Align.CENTER);
+        tp.setFakeBoldText(true);
+    }
+
+    private View getSdlSurface() {
+        if (cachedSurface != null) return cachedSurface;
+        try {
+            Field f = SDLActivity.class.getDeclaredField("mSurface");
+            f.setAccessible(true);
+            cachedSurface = (View) f.get(null);
+        } catch (Exception e) {}
+        return cachedSurface;
+    }
+
+    private int[] toGameCoords(float viewX, float viewY) {
+        float vw = Math.max(1f, getWidth()), vh = Math.max(1f, getHeight());
+        View surf = getSdlSurface();
+        float gw = (surf != null && surf.getWidth() > 0) ? surf.getWidth() : 800f;
+        float gh = (surf != null && surf.getHeight() > 0) ? surf.getHeight() : 600f;
+        return new int[]{(int) (viewX * gw / vw), (int) (viewY * gh / vh)};
+    }
+
+    public void setHudVisible(boolean v) {
+        hudVis = v;
+        if (!v) {
+            removeCallbacks(runLoop);
+            stkAct = false; stkId = -1; stkPwr = 0f;
+            nativeMouseBtn(3, 0, lastGx, lastGy);
+        }
+        invalidate();
+    }
+
+    public void setEditMode(boolean e) {
+        edit = e; drag = null;
+        if (!e) {
+            SharedPreferences.Editor ed = prefs.edit();
+            for (Btn b : btns) { ed.putFloat("x_" + b.id, b.cx); ed.putFloat("y_" + b.id, b.cy); }
+            ed.apply();
+        }
+        invalidate();
+    }
+
+    private int cCol() {
+        return clsIdx == 0 ? Color.argb(185, 210, 40, 40) : (clsIdx == 1 ? Color.argb(185, 35, 175, 65) : Color.argb(185, 40, 105, 225));
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        btns.clear();
+        float u = Math.min(w, h);
+        sbR = u * 0.165f; sbX = sbR + u * 0.07f; sbY = h - sbR - u * 0.12f; skX = sbX; skY = sbY;
+
+        float uR = u * 0.055f, uY = u * 0.15f, sx = uR + u * 0.03f, step = uR * 2.25f;
+        btns.add(new Btn("swap", "SWAP", sx, uY, uR, Color.argb(175, 80, 120, 160), 43, 9, 0, false, false));
+        btns.add(new Btn("map", "MAP", sx + step, uY, uR, Color.argb(175, 80, 140, 110), 16, 109, 0, false, false));
+        btns.add(new Btn("book", "BOOK", sx + step * 2f, uY, uR, cCol(), 5, 98, 0, false, true));
+        clsBtn = new Btn("cls", "WAR", sx + step * 3f, uY, uR, cCol(), 0, 0, 0, false, true);
+        btns.add(clsBtn);
+
+        float tY = uR + u * 0.04f;
+        btns.add(new Btn("inv", "INV", w - uR * 3.6f - u * 0.18f, tY, uR, Color.argb(175, 150, 120, 70), 12, 105, 0, false, false));
+        btns.add(new Btn("set", "SET", w - uR - u * 0.18f, tY, uR, Color.argb(175, 100, 100, 100), 41, 27, 0, false, false));
+
+        float aR = u * 0.145f, aX = w - aR - u * 0.15f, aY = h - aR - u * 0.06f;
+        btns.add(new Btn("atk", "ATK", aX, aY, aR, cCol(), 0, 0, 1, false, true));
+
+        float sR = u * 0.088f;
+        btns.add(new Btn("jmp", "JUMP", aX - aR - sR - u * 0.03f, aY + (aR - sR) * 0.35f, sR, cCol(), 44, 32, 0, true, true));
+        btns.add(new Btn("mov", "MOVE", aX, aY - aR - sR - u * 0.03f, sR, cCol(), 0, 0, 3, false, true));
+
+        float spR = u * 0.056f, rR = aR + sR * 2.05f + spR * 1.15f;
+        float s5X = aX, s5Y = aY - rR;
+        for (int i = 0; i < 5; i++) {
+            double a = Math.toRadians(180 - i * 22.5);
+            float bx = aX + (float) (Math.cos(a) * rR);
+            float by = aY - (float) (Math.sin(a) * rR);
+            btns.add(new Btn("s" + i, String.valueOf(i + 1), bx, by, spR, cCol(), 30 + i, 49 + i, 0, false, true));
+            if (i == 4) { s5X = bx; s5Y = by; }
+        }
+        setBtn = new Btn("ss", "SET: I", s5X, s5Y - spR * 2.25f, spR, cCol(), 0, 0, 0, false, true);
+        btns.add(setBtn);
+
+        float pX = w - spR - u * 0.035f, hY = h * 0.27f;
+        btns.add(new Btn("hp", "HP", pX, hY, spR, Color.argb(185, 200, 45, 45), 11, 104, 0, false, false));
+        btns.add(new Btn("mp", "MP", pX, hY + spR * 2.35f, spR, Color.argb(185, 45, 95, 210), 20, 113, 0, false, false));
+        btns.add(new Btn("an", "ANTI", pX, hY + spR * 4.7f, spR, Color.argb(185, 45, 165, 75), 6, 99, 0, false, false));
+
+        for (Btn b : btns) { b.cx = prefs.getFloat("x_" + b.id, b.cx); b.cy = prefs.getFloat("y_" + b.id, b.cy); }
+    }
+
+    @Override
+    protected void onDraw(Canvas c) {
+        super.onDraw(c);
+        if (!hudVis) return;
+        cp.setColor(Color.argb(80, 255, 255, 255)); c.drawCircle(sbX, sbY, sbR, cp);
+        sp.setColor(edit ? Color.YELLOW : cCol()); c.drawCircle(sbX, sbY, sbR, sp);
+        cp.setColor(cCol()); c.drawCircle(skX, skY, sbR * 0.44f, cp);
+        sp.setColor(Color.WHITE); c.drawCircle(skX, skY, sbR * 0.44f, sp);
+        for (Btn b : btns) {
+            cp.setColor(b.prs ? Color.argb(235, 255, 215, 0) : b.col);
+            sp.setColor(edit ? Color.YELLOW : Color.argb(200, 255, 255, 255));
+            c.drawCircle(b.cx, b.cy, b.r, cp);
+            c.drawCircle(b.cx, b.cy, b.r, sp);
+            tp.setTextSize(b.lbl.length() > 5 ? b.r * 0.30f : b.r * 0.40f);
+            c.drawText(b.lbl, b.cx, b.cy + tp.getTextSize() * 0.35f, tp);
+        }
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        int a = e.getActionMasked(), ix = e.getActionIndex(), id = e.getPointerId(ix);
+        float x = e.getX(ix), y = e.getY(ix);
+
+        if (!hudVis) {
+            int[] gc = toGameCoords(x, y);
+            if (a == MotionEvent.ACTION_DOWN) {
+                nativeMouseMove(gc[0], gc[1], gc[0] - lastGx, gc[1] - lastGy);
+                nativeMouseBtn(1, 1, gc[0], gc[1]);
+                lastGx = gc[0]; lastGy = gc[1];
+            } else if (a == MotionEvent.ACTION_MOVE) {
+                nativeMouseMove(gc[0], gc[1], gc[0] - lastGx, gc[1] - lastGy);
+                lastGx = gc[0]; lastGy = gc[1];
+            } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                nativeMouseBtn(1, 0, gc[0], gc[1]);
+            }
+            return false;
+        }
+
+        if (edit) {
+            if (a == MotionEvent.ACTION_DOWN) { for (Btn b : btns) if (b.hit(x, y)) drag = b; return true; }
+            if (a == MotionEvent.ACTION_MOVE && drag != null) { drag.cx = x; drag.cy = y; invalidate(); return true; }
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) { drag = null; setEditMode(true); return true; }
+            return true;
+        }
+
+        if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_POINTER_DOWN) {
+            for (Btn b : btns) if (b.hit(x, y)) {
+                b.prs = true; ptrs.put(id, b);
+                if ("ss".equals(b.id)) {
+                    setIdx = (setIdx % 3) + 1;
+                    b.lbl = setIdx == 1 ? "SET: I" : (setIdx == 2 ? "SET: II" : "SET: III");
+                    int sc = setIdx == 1 ? 58 : (setIdx == 2 ? 59 : 60);
+                    int sy = setIdx == 1 ? 1073741882 : (setIdx == 2 ? 1073741883 : 1073741884);
+                    nativeKey(sc, sy, 1); nativeKey(sc, sy, 0);
+                } else if ("cls".equals(b.id)) {
+                    clsIdx = (clsIdx + 1) % 3;
+                    b.lbl = clsIdx == 0 ? "WAR" : (clsIdx == 1 ? "CON" : "WIZ");
+                    int nc = cCol();
+                    for (Btn hb : btns) if (hb.cls) hb.col = nc;
+                } else {
+                    int gx = (int) (400 + stkNx * 200);
+                    int gy = (int) (290 + stkNy * 160);
+                    if (b.scan != 0) nativeKey(b.scan, b.sym, 1);
+                    if (b.mb != 0) {
+                        nativeMouseMove(gx, gy, gx - lastGx, gy - lastGy);
 
 
 

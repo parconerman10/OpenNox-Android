@@ -952,7 +952,7 @@ ts = ts.replace("btn == 3", "btn == 2")
 ts = ts.replace(", 3, false, true", ", 2, false, true")
 open(t, "w").write(ts)
 '
-python3 -c '
+python3 - << 'EOF'
 t = "app/src/main/java/com/opennox/android/TouchOverlayView.java"
 new_touch = """package com.opennox.android;
 
@@ -1166,6 +1166,46 @@ public class TouchOverlayView extends View {
                     if (b.scan != 0) nativeKey(b.scan, b.sym, 1);
                     if (b.mb != 0) {
                         nativeMouseMove(gx, gy, gx - lastGx, gy - lastGy);
+                                                lastGx = gx; lastGy = gy;
+                        nativeMouseBtn(b.mb, 1, gx, gy);
+                    }
+                }
+                invalidate();
+                return true;
+            }
+        }
 
+        if (a == MotionEvent.ACTION_MOVE) {
+            boolean handled = false;
+            for (int i = 0; i < e.getPointerCount(); i++) {
+                int pid = e.getPointerId(i);
+                Btn b = ptrs.get(pid);
+                if (b != null && b.mb != 0) {
+                    int gx = (int) (400 + stkNx * 200);
+                    int gy = (int) (290 + stkNy * 160);
+                    nativeMouseMove(gx, gy, gx - lastGx, gy - lastGy);
+                    lastGx = gx; lastGy = gy;
+                    handled = true;
+                }
+            }
+            if (handled) return true;
+        }
 
+        if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_POINTER_UP || a == MotionEvent.ACTION_CANCEL) {
+            Btn b = ptrs.remove(id);
+            if (b != null) {
+                b.prs = false;
+                if (b.scan != 0) nativeKey(b.scan, b.sym, 0);
+                if (b.mb != 0) nativeMouseBtn(b.mb, 0, lastGx, lastGy);
+                invalidate();
+                return true;
+            }
+        }
+
+        return false;
+    }
+}
+"""
+open(t, "w").write(new_touch)
+EOF
 

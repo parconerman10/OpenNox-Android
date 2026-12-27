@@ -261,7 +261,7 @@ func SDL_main(argc C.int, argv **C.char) C.int {
 func main() {}
 EOF
 
-cat << 'EOF' > android_jni_bridge.go
+cat << 'EOF' > cmd/android_nox/android_jni_bridge.go
 package main
 
 /*

@@ -1079,7 +1079,7 @@ public class TouchOverlayView extends View {
 
         float sR = u * 0.088f;
         btns.add(new Btn("jmp", "JUMP", aX - aR - sR - u * 0.03f, aY + (aR - sR) * 0.35f, sR, cCol(), 44, 32, 0, true, true));
-        btns.add(new Btn("mov", "MOVE", aX, aY - aR - sR - u * 0.03f, sR, cCol(), 0, 0, 3, false, true));
+        btns.add(new Btn("mov", "MOVE", aX, aY - aR - sR - u * 0.03f, sR, cCol(), 225, 1073742049, 0, false, true));
 
         float spR = u * 0.056f, rR = aR + sR * 2.05f + spR * 1.15f;
         float s5X = aX, s5Y = aY - rR;
@@ -1251,13 +1251,13 @@ public class TouchOverlayView extends View {
             stkNx = dx / dist;
             stkNy = dy / dist;
         }
-        int gx = (int) (400 + stkNx * 220 * Math.max(0.3f, stkPwr));
-        int gy = (int) (290 + stkNy * 180 * Math.max(0.3f, stkPwr));
+        int gx = (int) (400 + stkNx * 240 * Math.max(0.25f, stkPwr));
+        int gy = (int) (290 + stkNy * 190 * Math.max(0.25f, stkPwr));
         nativeMouseMove(gx, gy, gx - lastGx, gy - lastGy);
         lastGx = gx; lastGy = gy;
-        if (stkPwr > 0.25f && wasPwr <= 0.25f) {
+        if (stkPwr > 0.20f && wasPwr <= 0.20f) {
             nativeMouseBtn(3, 1, gx, gy);
-        } else if (stkPwr <= 0.25f && wasPwr > 0.25f) {
+        } else if (stkPwr <= 0.20f && wasPwr > 0.20f) {
             nativeMouseBtn(3, 0, gx, gy);
         }
     }

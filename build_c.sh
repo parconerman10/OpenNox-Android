@@ -261,6 +261,53 @@ func SDL_main(argc C.int, argv **C.char) C.int {
 func main() {}
 EOF
 
+cat << 'EOF' > android_jni_bridge.go
+package main
+
+/*
+#include <jni.h>
+#include <SDL.h>
+
+JNIEXPORT void JNICALL
+Java_com_opennox_android_TouchOverlayView_nativeMouseBtn(JNIEnv* env, jclass cls, jint btn, jint down, jint x, jint y) {
+    SDL_Event ev;
+    SDL_zero(ev);
+    ev.type = down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+    ev.button.button = (Uint8)btn;
+    ev.button.state = down ? SDL_PRESSED : SDL_RELEASED;
+    ev.button.clicks = 1;
+    ev.button.x = x;
+    ev.button.y = y;
+    SDL_PushEvent(&ev);
+}
+
+JNIEXPORT void JNICALL
+Java_com_opennox_android_TouchOverlayView_nativeMouseMove(JNIEnv* env, jclass cls, jint x, jint y, jint dx, jint dy) {
+    SDL_WarpMouseInWindow(NULL, x, y);
+    SDL_Event ev;
+    SDL_zero(ev);
+    ev.type = SDL_MOUSEMOTION;
+    ev.motion.x = x;
+    ev.motion.y = y;
+    ev.motion.xrel = dx;
+    ev.motion.yrel = dy;
+    SDL_PushEvent(&ev);
+}
+
+JNIEXPORT void JNICALL
+Java_com_opennox_android_TouchOverlayView_nativeKey(JNIEnv* env, jclass cls, jint scancode, jint keycode, jint down) {
+    SDL_Event ev;
+    SDL_zero(ev);
+    ev.type = down ? SDL_KEYDOWN : SDL_KEYUP;
+    ev.key.state = down ? SDL_PRESSED : SDL_RELEASED;
+    ev.key.keysym.scancode = (SDL_Scancode)scancode;
+    ev.key.keysym.sym = (SDL_Keycode)keycode;
+    SDL_PushEvent(&ev);
+}
+*/
+import "C"
+EOF
+
 export PKG_CONFIG_PATH="${ROOT}/native-deps/pkgconfig"
 export CGO_CFLAGS_ALLOW=".*"
 export CGO_LDFLAGS_ALLOW=".*"

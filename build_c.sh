@@ -370,6 +370,7 @@ func SDL_main(argc C.int, argv **C.char) C.int {
 func main() {}
 EOF
 
+mkdir -p cmd/android_nox
 cat << 'EOF' > cmd/android_nox/android_jni_bridge.go
 package main
 

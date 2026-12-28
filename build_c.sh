@@ -43,9 +43,9 @@ func noxPollInjected() Event {
 		if noxFocusStep > 2 {
 			wid = 2
 		}
-		evType := uint8(WINDOWEVENT_FOCUS_GAINED)
+		evType := WindowEventID(WINDOWEVENT_FOCUS_GAINED)
 		if noxFocusStep%2 == 0 {
-			evType = uint8(WINDOWEVENT_ENTER)
+			evType = WindowEventID(WINDOWEVENT_ENTER)
 		}
 		return &WindowEvent{
 			Type:      WINDOWEVENT,
@@ -144,7 +144,6 @@ func noxFillInjected(events []Event, action EventAction) (int, bool) {
     )
     open(p, "w").write(et)
 
-# Force OpenNox client input to always start focused and never unfocus
 for p in glob.glob("**/*input*.go", recursive=True):
   if os.path.isfile(p) and not p.startswith("vendor/"):
     itxt = open(p).read()

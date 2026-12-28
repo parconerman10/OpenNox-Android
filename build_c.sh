@@ -37,22 +37,21 @@ var noxLastX, noxLastY int32 = 666, 290
 var noxFocusStep int = 0
 
 func noxPollInjected() Event {
-	if noxFocusStep == 0 {
-		noxFocusStep = 1
-		return &WindowEvent{
-			Type:      WINDOWEVENT,
-			Timestamp: GetTicks(),
-			WindowID:  1,
-			Event:     WINDOWEVENT_FOCUS_GAINED,
+	if noxFocusStep < 4 {
+		noxFocusStep++
+		wid := uint32(1)
+		if noxFocusStep > 2 {
+			wid = 2
 		}
-	}
-	if noxFocusStep == 1 {
-		noxFocusStep = 2
+		evType := uint8(WINDOWEVENT_FOCUS_GAINED)
+		if noxFocusStep%2 == 0 {
+			evType = uint8(WINDOWEVENT_ENTER)
+		}
 		return &WindowEvent{
 			Type:      WINDOWEVENT,
 			Timestamp: GetTicks(),
-			WindowID:  1,
-			Event:     WINDOWEVENT_ENTER,
+			WindowID:  wid,
+			Event:     evType,
 		}
 	}
 	var etype, x, y, btn, down, scan, sym C.int
@@ -86,19 +85,13 @@ func noxPollInjected() Event {
 			t = MOUSEBUTTONDOWN
 			st = ButtonState(PRESSED)
 		}
-		bmask := ButtonLMask()
-		if int(btn) == 3 {
-			bmask = ButtonRMask()
-		} else if int(btn) == 2 {
-			bmask = ButtonMMask()
-		}
 		noxLastX = int32(x)
 		noxLastY = int32(y)
 		return &MouseButtonEvent{
 			Type:      t,
 			Timestamp: GetTicks(),
 			WindowID:  1,
-			Button:    bmask,
+			Button:    ButtonStateMask(btn),
 			State:     st,
 			Clicks:    1,
 			X:         int32(x),
@@ -151,12 +144,13 @@ func noxFillInjected(events []Event, action EventAction) (int, bool) {
     )
     open(p, "w").write(et)
 
-# Also force OpenNox client input to never stay unfocused
+# Force OpenNox client input to always start focused and never unfocus
 for p in glob.glob("**/*input*.go", recursive=True):
   if os.path.isfile(p) and not p.startswith("vendor/"):
     itxt = open(p).read()
     if "unfocused" in itxt:
       itxt = itxt.replace('"unfocused"', '"focused_override"')
+      itxt = re.sub(r"(\w+\.focused\s*=\s*)false", r"\1true", itxt)
       open(p, "w").write(itxt)
 
 cflags = "#cgo CFLAGS: -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O0 "

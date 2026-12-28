@@ -40,9 +40,9 @@ func noxPollInjected() Event {
 	}
 	switch int(etype) {
 	case 1:
-		st := uint32(0)
+		var st ButtonStateMask
 		if btn != 0 {
-			st = uint32(ButtonRMask)
+			st = ButtonRMask()
 		}
 		return &MouseMotionEvent{
 			Type:      MOUSEMOTION,
@@ -53,28 +53,28 @@ func noxPollInjected() Event {
 			Y:         int32(y),
 		}
 	case 2:
-		t := uint32(MOUSEBUTTONUP)
-		st := uint8(RELEASED)
+		t := MOUSEBUTTONUP
+		st := ButtonState(RELEASED)
 		if down != 0 {
-			t = uint32(MOUSEBUTTONDOWN)
-			st = uint8(PRESSED)
+			t = MOUSEBUTTONDOWN
+			st = ButtonState(PRESSED)
 		}
 		return &MouseButtonEvent{
 			Type:      t,
 			Timestamp: GetTicks(),
 			WindowID:  1,
-			Button:    uint8(btn),
+			Button:    ButtonStateMask(btn),
 			State:     st,
 			Clicks:    1,
 			X:         int32(x),
 			Y:         int32(y),
 		}
 	case 3:
-		t := uint32(KEYUP)
-		st := uint8(RELEASED)
+		t := KEYUP
+		st := ButtonState(RELEASED)
 		if down != 0 {
-			t = uint32(KEYDOWN)
-			st = uint8(PRESSED)
+			t = KEYDOWN
+			st = ButtonState(PRESSED)
 		}
 		return &KeyboardEvent{
 			Type:      t,

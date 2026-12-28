@@ -27,16 +27,23 @@ for p in glob.glob("vendor/**/go-gl/gl/**/procaddr.go", recursive=True):
 
 for p in glob.glob("vendor/**/sdl/events.go", recursive=True):
   et = open(p).read()
-  if "func PeepEvents(" in et and "noxFillInjected" not in et:
+  if "func PollEvent()" in et and "noxPollInjected" not in et:
     c_imp = '''/*
 extern int nox_pop_injected_event(int *etype, int *x, int *y, int *btn, int *down, int *scan, int *sym);
 */
 import "C"'''
     hook_fn = '''
+var noxLastX, noxLastY int32 = 640, 290
+var noxLogCount int
+
 func noxPollInjected() Event {
 	var etype, x, y, btn, down, scan, sym C.int
 	if C.nox_pop_injected_event(&etype, &x, &y, &btn, &down, &scan, &sym) == 0 {
 		return nil
+	}
+	if noxLogCount < 25 {
+		noxLogCount++
+		println("NOX_INJECT_EV:", int(etype), int(x), int(y), int(btn), int(down), int(scan))
 	}
 	switch int(etype) {
 	case 1:
@@ -44,6 +51,10 @@ func noxPollInjected() Event {
 		if btn != 0 {
 			st = ButtonRMask()
 		}
+		dx := int32(x) - noxLastX
+		dy := int32(y) - noxLastY
+		noxLastX = int32(x)
+		noxLastY = int32(y)
 		return &MouseMotionEvent{
 			Type:      MOUSEMOTION,
 			Timestamp: GetTicks(),
@@ -51,6 +62,8 @@ func noxPollInjected() Event {
 			State:     st,
 			X:         int32(x),
 			Y:         int32(y),
+			XRel:      dx,
+			YRel:      dy,
 		}
 	case 2:
 		t := MOUSEBUTTONUP
@@ -65,6 +78,8 @@ func noxPollInjected() Event {
 		} else if int(btn) == 2 {
 			bmask = ButtonMMask()
 		}
+		noxLastX = int32(x)
+		noxLastY = int32(y)
 		return &MouseButtonEvent{
 			Type:      t,
 			Timestamp: GetTicks(),
@@ -113,7 +128,7 @@ func noxFillInjected(events []Event, action EventAction) (int, bool) {
 }
 '''
     et = et.replace('import "C"', c_imp, 1)
-    et = et.replace("func PeepEvents(", hook_fn + "\nfunc PeepEvents(", 1)
+    et = et.replace("func PollEvent() Event {", hook_fn + "\nfunc PollEvent() Event {\n\tif ev := noxPollInjected(); ev != nil { return ev }", 1)
     et = re.sub(
         r"(func PeepEvents\s*\([^)]*\)\s*\([^)]*\)\s*\{)",
         r"\1\n\tif n, ok := noxFillInjected(events, action); ok { return n, nil }",
@@ -122,6 +137,10 @@ func noxFillInjected(events []Event, action EventAction) (int, bool) {
     )
     open(p, "w").write(et)
 
+# Log all input-related files in opennox/src to engine_log on build/boot
+inp_files = sorted([p for p in glob.glob("**/*.go", recursive=True) if "input" in p.lower() or "seat" in p.lower() or "mouse" in p.lower()])
+print("INPUT_FILES_FOUND:", inp_files[:40])
+
 cflags = "#cgo CFLAGS: -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O0 "
 for p in glob.glob("**/*.go", recursive=True):
   if os.path.isfile(p):
@@ -129,7 +148,6 @@ for p in glob.glob("**/*.go", recursive=True):
     if "#cgo CFLAGS:" in txt:
       open(p, "w").write(txt.replace("#cgo CFLAGS:", cflags))
 
-# Fix nil dereference in legacy/wall.go
 if os.path.isfile("legacy/wall.go"):
   ws = open("legacy/wall.go").read()
   idx = ws.find("nox_xxx_mapWallGetHpByTile_410E20")
@@ -143,7 +161,6 @@ if os.path.isfile("legacy/wall.go"):
     ws = ws[:bopen + 1] + "\n\treturn 100\n" + ws[j - 1:]
     open("legacy/wall.go", "w").write(ws)
 
-# Pure-Go WallMap reader/writer in maps.go
 if os.path.isfile("maps.go"):
   ms = open("maps.go").read()
   if '"unsafe"' not in ms:

@@ -25,140 +25,120 @@ for p in glob.glob("vendor/**/go-gl/gl/**/procaddr.go", recursive=True):
   txt = open(p).read().replace("return fmt.Errorf", "// ignore: _ = fmt.Errorf")
   open(p, "w").write(txt)
 
-# Inspect & Hook opennox/src/client/input directly!
-inp_dir = "client/input"
-if os.path.isdir(inp_dir):
-  for fn in sorted(os.listdir(inp_dir)):
-    if fn.endswith(".go"):
-      fp = os.path.join(inp_dir, fn)
-      txt = open(fp).read()
-      print("=== CLIENT_INPUT_FILE:", fp, "===")
-      for line in txt.splitlines():
-        if line.startswith(("func ", "type ", "\t" + "On", "\t" + "Set", "var ", "const ")):
-          print("  ", line)
-      # Force focused = true everywhere in client/input
-      if "unfocused" in txt:
-        txt = txt.replace('"unfocused"', '"focused_forced"')
-        txt = re.sub(r"(\w+\.focused\s*=\s*)false", r"\1true", txt)
-        open(fp, "w").write(txt)
+# Direct Hook into OpenNox client/input/input.go!
+inp_go = "client/input/input.go"
+if os.path.isfile(inp_go):
+  itxt = open(inp_go).read()
+  print("=== FULL input.go ===")
+  print(itxt)
+  if "nox_get_direct_state" not in itxt:
+    c_bridge = '''/*
+extern void nox_get_direct_state(int *active, int *x, int *y, int *rmb, int *lmb);
+*/
+import "C"
+'''
+    # Add import "C" right after package input
+    itxt = itxt.replace("package input\n", "package input\n\n" + c_bridge, 1)
+    # Hook GetMousePos
+    itxt = re.sub(
+        r"(func \(h \*Handler\) GetMousePos\(\) image\.Point \{)",
+        r"\1\n\tvar act, tx, ty, rmb, lmb C.int\n\tC.nox_get_direct_state(&act, &tx, &ty, &rmb, &lmb)\n\tif act != 0 || lmb != 0 {\n\t\treturn image.Point{X: int(tx), Y: int(ty)}\n\t}",
+        itxt,
+        count=1,
+    )
+    # Hook IsMousePressed
+    itxt = re.sub(
+        r"(func \(h \*Handler\) IsMousePressed\(btn seat\.MouseButton\) bool \{)",
+        r"\1\n\tvar act, tx, ty, rmb, lmb C.int\n\tC.nox_get_direct_state(&act, &tx, &ty, &rmb, &lmb)\n\tif rmb != 0 && btn == seat.MouseButtonRight {\n\t\treturn true\n\t}\n\tif lmb != 0 && btn == seat.MouseButtonLeft {\n\t\treturn true\n\t}",
+        itxt,
+        count=1,
+    )
+    # Hook Tick() to apply ChangeMousePos and mouse button transitions directly!
+    tick_hook = '''
+	var dAct, dTx, dTy, dRmb, dLmb C.int
+	C.nox_get_direct_state(&dAct, &dTx, &dTy, &dRmb, &dLmb)
+	if dAct != 0 || dLmb != 0 {
+		h.ChangeMousePos(image.Point{X: int(dTx), Y: int(dTy)}, true)
+	}
+	if (dRmb != 0) != h.noxPrevRmb {
+		h.noxPrevRmb = (dRmb != 0)
+		st := MouseUp
+		if h.noxPrevRmb {
+			st = MouseDown
+		}
+		h.nox_client_mouseBtnStateApply(h.CurrentSeq(), &noxMouseStateInt{btn: MouseRight, state: st}, image.Point{X: int(dTx), Y: int(dTy)}, MouseRight)
+	}
+	if (dLmb != 0) != h.noxPrevLmb {
+		h.noxPrevLmb = (dLmb != 0)
+		st := MouseUp
+		if h.noxPrevLmb {
+			st = MouseDown
+		}
+		h.nox_client_mouseBtnStateApply(h.CurrentSeq(), &noxMouseStateInt{btn: MouseLeft, state: st}, image.Point{X: int(dTx), Y: int(dTy)}, MouseLeft)
+	}
+'''
+    itxt = itxt.replace("type Handler struct {", "type Handler struct {\n\tnoxPrevRmb bool\n\tnoxPrevLmb bool", 1)
+    itxt = re.sub(
+        r"(func \(h \*Handler\) Tick\(\) \{)",
+        r"\1" + tick_hook,
+        itxt,
+        count=1,
+    )
+    itxt = itxt.replace('"unfocused"', '"focused_forced"')
+    itxt = re.sub(r"(\w+\.focused\s*=\s*)false", r"\1true", itxt)
+    open(inp_go, "w").write(itxt)
 
-# Also hook vendor/**/sdl/events.go with proper SDL_BUTTON_RIGHT = 3 (ButtonRight)
+# Keep keyboard event injection via vendor/**/sdl/events.go (already works for BOOK, SET, etc.!)
 for p in glob.glob("vendor/**/sdl/events.go", recursive=True):
   et = open(p).read()
-  # Check how MouseButtonEvent is defined in this go-sdl2 fork
-  m_def = re.search(r"type MouseButtonEvent struct\s*\{([^}]+)\}", et)
-  if m_def:
-    print("=== MouseButtonEvent STRUCT ===\n" + m_def.group(0))
   if "func PeepEvents(" in et and "noxPollInjected" not in et:
     c_imp = '''/*
 extern int nox_pop_injected_event(int *etype, int *x, int *y, int *btn, int *down, int *scan, int *sym);
 */
 import "C"'''
-    # Determine exact field type for MouseButtonEvent.Button
-    btn_cast = "uint8(btn)"
-    if m_def and "ButtonStateMask" in m_def.group(1):
-      btn_cast = "ButtonStateMask(btn)"
-    hook_fn = f'''
-var noxLastX, noxLastY int32 = 666, 290
-var noxFocusStep int = 0
-
-func noxPollInjected() Event {{
-	if noxFocusStep < 4 {{
-		noxFocusStep++
-		wid := uint32(1)
-		if noxFocusStep > 2 {{
-			wid = 2
-		}}
-		evType := WindowEventID(WINDOWEVENT_FOCUS_GAINED)
-		if noxFocusStep%2 == 0 {{
-			evType = WindowEventID(WINDOWEVENT_ENTER)
-		}}
-		return &WindowEvent{{
-			Type:      WINDOWEVENT,
-			Timestamp: GetTicks(),
-			WindowID:  wid,
-			Event:     evType,
-		}}
-	}}
+    hook_fn = '''
+func noxPollInjected() Event {
 	var etype, x, y, btn, down, scan, sym C.int
-	if C.nox_pop_injected_event(&etype, &x, &y, &btn, &down, &scan, &sym) == 0 {{
-		return nil
-	}}
-	switch int(etype) {{
-	case 1:
-		var st ButtonStateMask
-		if btn != 0 {{
-			st = ButtonRMask()
-		}}
-		dx := int32(x) - noxLastX
-		dy := int32(y) - noxLastY
-		noxLastX = int32(x)
-		noxLastY = int32(y)
-		return &MouseMotionEvent{{
-			Type:      MOUSEMOTION,
-			Timestamp: GetTicks(),
-			WindowID:  1,
-			State:     st,
-			X:         int32(x),
-			Y:         int32(y),
-			XRel:      dx,
-			YRel:      dy,
-		}}
-	case 2:
-		t := MOUSEBUTTONUP
-		st := ButtonState(RELEASED)
-		if down != 0 {{
-			t = MOUSEBUTTONDOWN
-			st = ButtonState(PRESSED)
-		}}
-		noxLastX = int32(x)
-		noxLastY = int32(y)
-		return &MouseButtonEvent{{
-			Type:      t,
-			Timestamp: GetTicks(),
-			WindowID:  1,
-			Button:    {btn_cast},
-			State:     st,
-			Clicks:    1,
-			X:         int32(x),
-			Y:         int32(y),
-		}}
-	case 3:
-		t := KEYUP
-		st := ButtonState(RELEASED)
-		if down != 0 {{
-			t = KEYDOWN
-			st = ButtonState(PRESSED)
-		}}
-		return &KeyboardEvent{{
-			Type:      t,
-			Timestamp: GetTicks(),
-			WindowID:  1,
-			State:     st,
-			Keysym: Keysym{{
-				Scancode: Scancode(scan),
-				Sym:      Keycode(sym),
-			}},
-		}}
-	}}
-	return nil
-}}
+	for {
+		if C.nox_pop_injected_event(&etype, &x, &y, &btn, &down, &scan, &sym) == 0 {
+			return nil
+		}
+		if int(etype) == 3 {
+			t := KEYUP
+			st := ButtonState(RELEASED)
+			if down != 0 {
+				t = KEYDOWN
+				st = ButtonState(PRESSED)
+			}
+			return &KeyboardEvent{
+				Type:      t,
+				Timestamp: GetTicks(),
+				WindowID:  1,
+				State:     st,
+				Keysym: Keysym{
+					Scancode: Scancode(scan),
+					Sym:      Keycode(sym),
+				},
+			}
+		}
+	}
+}
 
-func noxFillInjected(events []Event, action EventAction) (int, bool) {{
-	if action != GETEVENT || len(events) == 0 {{
+func noxFillInjected(events []Event, action EventAction) (int, bool) {
+	if action != GETEVENT || len(events) == 0 {
 		return 0, false
-	}}
+	}
 	n := 0
-	for n < len(events) {{
+	for n < len(events) {
 		ev := noxPollInjected()
-		if ev == nil {{
+		if ev == nil {
 			break
-		}}
+		}
 		events[n] = ev
 		n++
-	}}
+	}
 	return n, n > 0
-}}
+}
 '''
     et = et.replace('import "C"', c_imp, 1)
     et = et.replace("func PeepEvents(", hook_fn + "\nfunc PeepEvents(", 1)
@@ -325,12 +305,6 @@ static void _nox_install_sig(void) {
   struct sigaction sa;
   sa.sa_sigaction = _nox_siginfo;
   sigemptyset(&sa.sa_mask);
-  sa.sa_flags = SA_SIGINFO;
-  sigaction(SIGSEGV, &sa, NULL);
-  sigaction(SIGABRT, &sa, NULL);
-  sigaction(SIGBUS, &sa, NULL);
-}
-EOF
 MOD=$(awk '/^module /{print $2; exit}' go.mod)
 cat << EOF > cmd/android_nox/main.go
 package main
@@ -421,6 +395,20 @@ static NoxInEv g_q[MAX_Q];
 static int g_qh = 0, g_qt = 0;
 static pthread_mutex_t g_qlock = PTHREAD_MUTEX_INITIALIZER;
 
+static volatile int g_dir_act = 0;
+static volatile int g_dir_x = 666;
+static volatile int g_dir_y = 290;
+static volatile int g_dir_rmb = 0;
+static volatile int g_dir_lmb = 0;
+
+void nox_get_direct_state(int *active, int *x, int *y, int *rmb, int *lmb) {
+    *active = g_dir_act;
+    *x = g_dir_x;
+    *y = g_dir_y;
+    *rmb = g_dir_rmb;
+    *lmb = g_dir_lmb;
+}
+
 static void q_push(int etype, int x, int y, int btn, int down, int scan, int sym) {
     pthread_mutex_lock(&g_qlock);
     int nxt = (g_qt + 1) % MAX_Q;
@@ -458,7 +446,7 @@ int nox_pop_injected_event(int *etype, int *x, int *y, int *btn, int *down, int 
 static void get_target_xy(float nx, float ny, int *ox, int *oy) {
     SDL_Window* w = SDL_GL_GetCurrentWindow();
     if (!w) w = SDL_GetMouseFocus();
-    int ww = 1280, wh = 600;
+    int ww = 1333, wh = 600;
     if (w) {
         int dw = 0, dh = 0;
         SDL_GL_GetDrawableSize(w, &dw, &dh);
@@ -482,24 +470,22 @@ static void get_target_xy(float nx, float ny, int *ox, int *oy) {
 
 JNIEXPORT void JNICALL
 Java_com_opennox_android_TouchOverlayView_nativeAnalog(JNIEnv* env, jclass cls, jfloat nx, jfloat ny, jint moveHold) {
-    int tx = 640, ty = 290;
+    int tx = 666, ty = 290;
     get_target_xy(nx, ny, &tx, &ty);
-    q_push(1, tx, ty, moveHold ? 1 : 0, 0, 0, 0);
-    static int was_holding = 0;
-    if (moveHold && !was_holding) {
-        q_push(2, tx, ty, SDL_BUTTON_RIGHT, 1, 0, 0);
-        was_holding = 1;
-    } else if (!moveHold && was_holding) {
-        q_push(2, tx, ty, SDL_BUTTON_RIGHT, 0, 0, 0);
-        was_holding = 0;
-    }
+    g_dir_x = tx;
+    g_dir_y = ty;
+    g_dir_act = (nx != 0.0f || ny != 0.0f || moveHold != 0) ? 1 : 0;
+    g_dir_rmb = moveHold ? 1 : 0;
 }
 
 JNIEXPORT void JNICALL
 Java_com_opennox_android_TouchOverlayView_nativeMouseBtn(JNIEnv* env, jclass cls, jint btn, jint down, jfloat nx, jfloat ny) {
-    int tx = 640, ty = 290;
+    int tx = 666, ty = 290;
     get_target_xy(nx, ny, &tx, &ty);
-    q_push(2, tx, ty, btn, down, 0, 0);
+    g_dir_x = tx;
+    g_dir_y = ty;
+    if (btn == 1) g_dir_lmb = down ? 1 : 0;
+    else if (btn == 3) g_dir_rmb = down ? 1 : 0;
 }
 
 JNIEXPORT void JNICALL

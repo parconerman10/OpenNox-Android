@@ -188,243 +188,182 @@ static void _nox_install_sig(void) {
   sigaction(SIGBUS, &sa, NULL);
 }
 EOF
-MOD=$(awk '/^module /{print $2; exit}' go.mod)
-cat << EOF > cmd/android_nox/main.go
-package main
-/*
-#include <stdlib.h>
-#include "crash.h"
-*/
-import "C"
-import (
-	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
-	"runtime/debug"
-	"strings"
-	"syscall"
-	"unsafe"
-	opennox "${MOD}"
-)
-//export SDL_main
-func SDL_main(argc C.int, argv **C.char) C.int {
-	dir := "/storage/emulated/0/Download/noxrpg"
-	_ = os.Chdir(dir)
-	var paths []string
-	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && p != dir {
-			paths = append(paths, p)
-		}
-		return nil
-	})
-	for i := len(paths) - 1; i >= 0; i-- {
-		p := paths[i]
-		b := filepath.Base(p)
-		lo := strings.ToLower(b)
-		if b != lo {
-			_ = os.Rename(p, filepath.Join(filepath.Dir(p), lo))
-		}
-	}
-	_ = os.Remove(filepath.Join(dir, "alsoft.conf"))
-	_ = os.WriteFile(filepath.Join(dir, "nox.cfg"), []byte("FX_VOLUME = 100\r\nDIALOG_VOLUME = 100\r\nMUSIC_VOLUME = 100\r\n"), 0644)
-	defCfg := strings.Join([]string{
-		"MousePickup = Left",
-		"MOUSE_BUTTON_RIGHT = MoveForward",
-		"MOUSE_BUTTON_LEFT = Action",
-		"SPACE = Jump",
-		"MOUSE_BUTTON_MID = Jump",
-		"I = ToggleInventory",
-		"Q = ToggleInventory",
-		"B = ToggleBook",
-		"TAB = ToggleMap",
-		"1 = MapZoomOut",
-		"2 = MapZoomIn",
-		"A = InvokeSlot1",
-		"S = InvokeSlot2",
-		"D = InvokeSlot3",
-		"F = InvokeSlot4",
-		"G = InvokeSlot5",
-		"MOUSE_WHEEL_UP = PreviousSpellSet",
-		"W = PreviousSpellSet",
-		"MOUSE_WHEEL_DOWN = NextSpellSet",
-		"E = NextSpellSet",
-		"R = SelectSpellSet",
-		"LEFT_SHIFT = InvertSpellTarget",
-		"RIGHT_SHIFT = InvertSpellTarget",
-		"T = PlaceTrapBomber",
-		"V = SwapWeapons",
-		"X = QuickHealth",
-		"C = QuickMana",
-		"Z = QuickCurePoison",
-		"ENTER = Chat",
-		"BACKSPACE = TeamChat",
-		"F1 = ToggleConsole",
-		"ESC = ToggleQuitMenu",
-		"HOME = ToggleServerMenu",
-		"F9 = ToggleRank",
-		"F10 = ToggleNetstat",
-		"F11 = ToggleGUI",
-		"F2 = AutoSave",
-		"F4 = AutoLoad",
-		"J = Taunt",
-		"K = Point",
-		"L = Laugh",
-		"PAGEUP = IncreaseWindowSize",
-		"PAGEDOWN = DecreaseWindowSize",
-		"INS = IncreaseGamma",
-		"DEL = DecreaseGamma",
-		"F12 = ScreenShot",
-	}, "\r\n") + "\r\n"
-	_ = os.WriteFile(filepath.Join(dir, "default.cfg"), []byte(defCfg), 0644)
-	_ = os.Setenv("NOX_DATA", dir)
-	_ = os.Setenv("NOX_DATA_DIR", dir)
-	_ = os.Setenv("HOME", dir)
-	_ = os.Setenv("XDG_CONFIG_HOME", dir)
-	_ = os.Setenv("ALSOFT_DRIVERS", "sdl2")
-	_ = os.Setenv("GODEBUG", "asyncpreemptoff=1,cgocheck=0")
-	_ = os.Setenv("GOMEMLIMIT", "180MiB")
-	debug.SetGCPercent(20)
-	debug.SetTraceback("all")
-	if f, err := os.Create(dir + "/engine_log.txt"); err == nil {
-		syscall.Dup2(int(f.Fd()), 1)
-		syscall.Dup2(int(f.Fd()), 2)
-		os.Stdout = f
-		os.Stderr = f
-	}
-	C._nox_install_sig()
-	args := make([]string, int(argc))
-	ptr := (*[1 << 16]*C.char)(unsafe.Pointer(argv))[:argc:argc]
-	for i, s := range ptr {
-		args[i] = C.GoString(s)
-	}
-	fmt.Println("BOOT ARGS:", args)
-	os.Args = args
-	if err := opennox.RunArgs(args); err != nil {
-		fmt.Println("ERR:", err)
-		return 1
-	}
-	return 0
-}
-func main() {}
-EOF
+    @Override
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        btns.clear();
+        float u = Math.min(w, h);
+        sbR = u * 0.165f; sbX = sbR + u * 0.07f; sbY = h - sbR - u * 0.12f; skX = sbX; skY = sbY;
 
-cat << 'EOF' > cmd/android_nox/android_jni_bridge.go
-package main
+        float uR = u * 0.055f, uY = u * 0.15f, sx = uR + u * 0.03f, step = uR * 2.25f;
+        btns.add(new Btn("swap", "SWAP", sx, uY, uR, Color.argb(175, 80, 120, 160), 25, 118, 0, false));
+        btns.add(new Btn("map", "MAP", sx + step, uY, uR, Color.argb(175, 80, 140, 110), 43, 9, 0, false));
+        btns.add(new Btn("book", "BOOK", sx + step * 2f, uY, uR, cCol(), 5, 98, 0, true));
+        clsBtn = new Btn("cls", "WAR", sx + step * 3f, uY, uR, cCol(), 0, 0, 0, true);
+        btns.add(clsBtn);
 
-/*
-#include <jni.h>
-#include <SDL.h>
+        float tY = uR + u * 0.04f;
+        btns.add(new Btn("inv", "INV", w - uR * 3.6f - u * 0.18f, tY, uR, Color.argb(175, 150, 120, 70), 12, 105, 0, false));
+        btns.add(new Btn("set", "SET", w - uR - u * 0.18f, tY, uR, Color.argb(175, 100, 100, 100), 41, 27, 0, false));
 
-static SDL_Window* get_nox_win(void) {
-    SDL_Window* w = SDL_GL_GetCurrentWindow();
-    if (!w) w = SDL_GetMouseFocus();
-    if (!w) w = SDL_GetKeyboardFocus();
-    return w;
-}
+        float aR = u * 0.145f, aX = w - aR - u * 0.15f, aY = h - aR - u * 0.06f;
+        btns.add(new Btn("atk", "ATK", aX, aY, aR, cCol(), 0, 0, 1, true));
 
-JNIEXPORT void JNICALL
-Java_com_opennox_android_TouchOverlayView_nativeAnalog(JNIEnv* env, jclass cls, jfloat nx, jfloat ny, jint moveHold) {
-    SDL_SetHint("SDL_ANDROID_SEPARATE_MOUSE_AND_TOUCH", "1");
-    SDL_Window* w = get_nox_win();
-    int ww = 800, wh = 600;
-    if (w) SDL_GetWindowSize(w, &ww, &wh);
-    int tx = (int)(ww * 0.50f + nx * (ww * 0.32f));
-    int ty = (int)(wh * 0.48f + ny * (wh * 0.36f));
-    if (tx < 2) tx = 2;
-    if (tx > ww - 2) tx = ww - 2;
-    if (ty < 2) ty = 2;
-    if (ty > wh - 2) ty = wh - 2;
+        float sR = u * 0.088f;
+        btns.add(new Btn("jmp", "JUMP", aX - aR - sR - u * 0.03f, aY + (aR - sR) * 0.35f, sR, cCol(), 44, 32, 0, true));
+        btns.add(new Btn("mov", "MOVE", aX, aY - aR - sR - u * 0.03f, sR, cCol(), 225, 1073742049, 0, true));
 
-    if (w) SDL_WarpMouseInWindow(w, tx, ty);
+        int[] skillScans = {4, 22, 7, 9, 10};
+        int[] skillSyms  = {97, 115, 100, 102, 103};
+        float spR = u * 0.056f, rR = aR + sR * 2.05f + spR * 1.15f;
+        float s5X = aX, s5Y = aY - rR;
+        for (int i = 0; i < 5; i++) {
+            double a = Math.toRadians(180 - i * 22.5);
+            float bx = aX + (float) (Math.cos(a) * rR);
+            float by = aY - (float) (Math.sin(a) * rR);
+            btns.add(new Btn("s" + i, String.valueOf(i + 1), bx, by, spR, cCol(), skillScans[i], skillSyms[i], 0, true));
+            if (i == 4) { s5X = bx; s5Y = by; }
+        }
+        setBtn = new Btn("ss", "SET: I", s5X, s5Y - spR * 2.25f, spR, cCol(), 0, 0, 0, true);
+        btns.add(setBtn);
 
-    Uint32 wid = w ? SDL_GetWindowID(w) : 1;
-    SDL_Event mev;
-    SDL_zero(mev);
-    mev.type = SDL_MOUSEMOTION;
-    mev.motion.timestamp = SDL_GetTicks();
-    mev.motion.windowID = wid;
-    mev.motion.state = moveHold ? SDL_BUTTON(SDL_BUTTON_RIGHT) : SDL_GetMouseState(NULL, NULL);
-    mev.motion.x = tx;
-    mev.motion.y = ty;
-    SDL_PushEvent(&mev);
+        float pX = w - spR - u * 0.035f, hY = h * 0.27f;
+        btns.add(new Btn("hp", "HP", pX, hY, spR, Color.argb(185, 200, 45, 45), 27, 120, 0, false));
+        btns.add(new Btn("mp", "MP", pX, hY + spR * 2.35f, spR, Color.argb(185, 45, 95, 210), 6, 99, 0, false));
+        btns.add(new Btn("an", "ANTI", pX, hY + spR * 4.7f, spR, Color.argb(185, 45, 165, 75), 29, 122, 0, false));
 
-    static int was_holding = 0;
-    if (moveHold && !was_holding) {
-        SDL_Event bev;
-        SDL_zero(bev);
-        bev.type = SDL_MOUSEBUTTONDOWN;
-        bev.button.timestamp = SDL_GetTicks();
-        bev.button.windowID = wid;
-        bev.button.button = SDL_BUTTON_RIGHT;
-        bev.button.state = SDL_PRESSED;
-        bev.button.clicks = 1;
-        bev.button.x = tx;
-        bev.button.y = ty;
-        SDL_PushEvent(&bev);
-        was_holding = 1;
-    } else if (!moveHold && was_holding) {
-        SDL_Event bev;
-        SDL_zero(bev);
-        bev.type = SDL_MOUSEBUTTONUP;
-        bev.button.timestamp = SDL_GetTicks();
-        bev.button.windowID = wid;
-        bev.button.button = SDL_BUTTON_RIGHT;
-        bev.button.state = SDL_RELEASED;
-        bev.button.clicks = 1;
-        bev.button.x = tx;
-        bev.button.y = ty;
-        SDL_PushEvent(&bev);
-        was_holding = 0;
+        for (Btn b : btns) { b.cx = prefs.getFloat("x_" + b.id, b.cx); b.cy = prefs.getFloat("y_" + b.id, b.cy); }
+    }
+
+    @Override
+    protected void onDraw(Canvas c) {
+        super.onDraw(c);
+        if (!hudVis) return;
+        cp.setColor(Color.argb(80, 255, 255, 255)); c.drawCircle(sbX, sbY, sbR, cp);
+        sp.setColor(edit ? Color.YELLOW : cCol()); c.drawCircle(sbX, sbY, sbR, sp);
+        cp.setColor(cCol()); c.drawCircle(skX, skY, sbR * 0.44f, cp);
+        sp.setColor(Color.WHITE); c.drawCircle(skX, skY, sbR * 0.44f, sp);
+        for (Btn b : btns) {
+            cp.setColor(b.prs ? Color.argb(235, 255, 215, 0) : b.col);
+            sp.setColor(edit ? Color.YELLOW : Color.argb(200, 255, 255, 255));
+            c.drawCircle(b.cx, b.cy, b.r, cp);
+            c.drawCircle(b.cx, b.cy, b.r, sp);
+            tp.setTextSize(b.lbl.length() > 5 ? b.r * 0.30f : b.r * 0.40f);
+            c.drawText(b.lbl, b.cx, b.cy + tp.getTextSize() * 0.35f, tp);
+        }
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        int a = e.getActionMasked(), ix = e.getActionIndex(), id = e.getPointerId(ix);
+        float x = e.getX(ix), y = e.getY(ix);
+
+        if (!hudVis) return false;
+
+        if (edit) {
+            if (a == MotionEvent.ACTION_DOWN) { for (Btn b : btns) if (b.hit(x, y)) drag = b; return true; }
+            if (a == MotionEvent.ACTION_MOVE && drag != null) { drag.cx = x; drag.cy = y; invalidate(); return true; }
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) { drag = null; setEditMode(true); return true; }
+            return true;
+        }
+
+        if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_POINTER_DOWN) {
+            for (Btn b : btns) if (b.hit(x, y)) {
+                b.prs = true; ptrs.put(id, b);
+                if ("ss".equals(b.id)) {
+                    setIdx = (setIdx % 3) + 1;
+                    b.lbl = setIdx == 1 ? "SET: I" : (setIdx == 2 ? "SET: II" : "SET: III");
+                    if (setIdx == 1) { nativeKey(21, 114, 1); nativeKey(21, 114, 0); }
+                    else { nativeKey(26, 119, 1); nativeKey(26, 119, 0); }
+                } else if ("cls".equals(b.id)) {
+                    clsIdx = (clsIdx + 1) % 3;
+                    b.lbl = clsIdx == 0 ? "WAR" : (clsIdx == 1 ? "CON" : "WIZ");
+                    int nc = cCol();
+                    for (Btn hb : btns) if (hb.cls) hb.col = nc;
+                } else {
+                    if (b.scan != 0) nativeKey(b.scan, b.sym, 1);
+                    if (b.mb != 0) nativeMouseBtn(b.mb, 1, stkNx, stkNy);
+                }
+                invalidate();
+                return true;
+            }
+
+            if (!stkAct && x < getWidth() * 0.45f) {
+                stkAct = true;
+                stkId = id;
+                updateStick(x, y);
+                removeCallbacks(runLoop);
+                post(runLoop);
+                invalidate();
+                return true;
+            }
+        }
+
+        if (a == MotionEvent.ACTION_MOVE) {
+            boolean handled = false;
+            for (int i = 0; i < e.getPointerCount(); i++) {
+                int pid = e.getPointerId(i);
+                float px = e.getX(i), py = e.getY(i);
+                if (stkAct && pid == stkId) {
+                    updateStick(px, py);
+                    handled = true;
+                } else {
+                    Btn b = ptrs.get(pid);
+                    if (b != null && b.mb != 0) {
+                        nativeMouseBtn(b.mb, 1, stkNx, stkNy);
+                        handled = true;
+                    }
+                }
+            }
+            if (handled) {
+                invalidate();
+                return true;
+            }
+        }
+
+        if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_POINTER_UP || a == MotionEvent.ACTION_CANCEL) {
+            if (stkAct && id == stkId) {
+                stkAct = false;
+                stkId = -1;
+                skX = sbX; skY = sbY;
+                stkPwr = 0f;
+                removeCallbacks(runLoop);
+                nativeAnalog(0f, 0f, 0);
+                invalidate();
+                return true;
+            }
+            Btn b = ptrs.remove(id);
+            if (b != null) {
+                b.prs = false;
+                if (b.scan != 0) nativeKey(b.scan, b.sym, 0);
+                if (b.mb != 0) nativeMouseBtn(b.mb, 0, stkNx, stkNy);
+                invalidate();
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void updateStick(float x, float y) {
+        float dx = x - sbX, dy = y - sbY;
+        float dist = (float) Math.hypot(dx, dy);
+        float maxR = sbR > 0 ? sbR : 100f;
+        if (dist > maxR) {
+            skX = sbX + (dx / dist) * maxR;
+            skY = sbY + (dy / dist) * maxR;
+        } else {
+            skX = x;
+            skY = y;
+        }
+        stkPwr = Math.min(1f, dist / maxR);
+        if (dist > 1f) {
+            stkNx = dx / dist;
+            stkNy = dy / dist;
+        }
+        nativeAnalog(stkNx * stkPwr, stkNy * stkPwr, stkPwr > 0.16f ? 1 : 0);
     }
 }
-
-JNIEXPORT void JNICALL
-Java_com_opennox_android_TouchOverlayView_nativeMouseBtn(JNIEnv* env, jclass cls, jint btn, jint down, jfloat nx, jfloat ny) {
-    SDL_SetHint("SDL_ANDROID_SEPARATE_MOUSE_AND_TOUCH", "1");
-    SDL_Window* w = get_nox_win();
-    int ww = 800, wh = 600;
-    if (w) SDL_GetWindowSize(w, &ww, &wh);
-    int tx = (int)(ww * 0.50f + nx * (ww * 0.32f));
-    int ty = (int)(wh * 0.48f + ny * (wh * 0.36f));
-    if (w) SDL_WarpMouseInWindow(w, tx, ty);
-
-    SDL_Event ev;
-    SDL_zero(ev);
-    ev.type = down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
-    ev.button.timestamp = SDL_GetTicks();
-    ev.button.windowID = w ? SDL_GetWindowID(w) : 1;
-    ev.button.button = (Uint8)btn;
-    ev.button.state = down ? SDL_PRESSED : SDL_RELEASED;
-    ev.button.clicks = 1;
-    ev.button.x = tx;
-    ev.button.y = ty;
-    SDL_PushEvent(&ev);
-}
-
-JNIEXPORT void JNICALL
-Java_com_opennox_android_TouchOverlayView_nativeKey(JNIEnv* env, jclass cls, jint scancode, jint keycode, jint down) {
-    SDL_Window* w = get_nox_win();
-    SDL_Event ev;
-    SDL_zero(ev);
-    ev.type = down ? SDL_KEYDOWN : SDL_KEYUP;
-    ev.key.timestamp = SDL_GetTicks();
-    ev.key.windowID = w ? SDL_GetWindowID(w) : 1;
-    ev.key.state = down ? SDL_PRESSED : SDL_RELEASED;
-    ev.key.keysym.scancode = (SDL_Scancode)scancode;
-    ev.key.keysym.sym = (SDL_Keycode)keycode;
-    SDL_PushEvent(&ev);
-}
-*/
-import "C"
+"""
+open(t, "w").write(new_touch)
 EOF
-
-export PKG_CONFIG_PATH="${ROOT}/native-deps/pkgconfig"
-export CGO_CFLAGS_ALLOW=".*"
-export CGO_LDFLAGS_ALLOW=".*"
-export CGO_ENABLED=1 GOOS=android GOARCH=arm GOARM=7
-export CC="$TC/armv7a-linux-androideabi24-clang"
-export CXX="$TC/armv7a-linux-androideabi24-clang++"
-export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O0 -D_FORTIFY_SOURCE=0 -Wno-everything"
-export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
-go build -mod=vendor -buildmode=c-shared -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox

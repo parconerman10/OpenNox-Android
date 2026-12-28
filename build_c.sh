@@ -372,7 +372,8 @@ func main() {}
 EOF
 
 mkdir -p cmd/android_nox
-cat << 'EOF' > cmd/android_nox/android_jni_bridge.go
+MOD=$(awk '/^module /{print $2; exit}' go.mod)
+cat << EOF > cmd/android_nox/main.go
 package main
 
 /*

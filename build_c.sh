@@ -298,6 +298,7 @@ def fix_mem_ptrs(code):
       if code[j] == '(': depth += 1
       elif code[j] == ')': depth -= 1
       j += 1
+mkdir -p cmd/android_nox
 MOD=$(awk '/^module /{print $2; exit}' go.mod)
 cat << EOF > cmd/android_nox/main.go
 package main

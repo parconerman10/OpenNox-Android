@@ -27,23 +27,37 @@ for p in glob.glob("vendor/**/go-gl/gl/**/procaddr.go", recursive=True):
 
 for p in glob.glob("vendor/**/sdl/events.go", recursive=True):
   et = open(p).read()
-  if "func PollEvent()" in et and "noxPollInjected" not in et:
+  if "func PeepEvents(" in et and "noxPollInjected" not in et:
     c_imp = '''/*
 extern int nox_pop_injected_event(int *etype, int *x, int *y, int *btn, int *down, int *scan, int *sym);
 */
 import "C"'''
     hook_fn = '''
-var noxLastX, noxLastY int32 = 640, 290
-var noxLogCount int
+var noxLastX, noxLastY int32 = 666, 290
+var noxFocusStep int = 0
 
 func noxPollInjected() Event {
+	if noxFocusStep == 0 {
+		noxFocusStep = 1
+		return &WindowEvent{
+			Type:      WINDOWEVENT,
+			Timestamp: GetTicks(),
+			WindowID:  1,
+			Event:     WINDOWEVENT_FOCUS_GAINED,
+		}
+	}
+	if noxFocusStep == 1 {
+		noxFocusStep = 2
+		return &WindowEvent{
+			Type:      WINDOWEVENT,
+			Timestamp: GetTicks(),
+			WindowID:  1,
+			Event:     WINDOWEVENT_ENTER,
+		}
+	}
 	var etype, x, y, btn, down, scan, sym C.int
 	if C.nox_pop_injected_event(&etype, &x, &y, &btn, &down, &scan, &sym) == 0 {
 		return nil
-	}
-	if noxLogCount < 25 {
-		noxLogCount++
-		println("NOX_INJECT_EV:", int(etype), int(x), int(y), int(btn), int(down), int(scan))
 	}
 	switch int(etype) {
 	case 1:
@@ -128,7 +142,7 @@ func noxFillInjected(events []Event, action EventAction) (int, bool) {
 }
 '''
     et = et.replace('import "C"', c_imp, 1)
-    et = et.replace("func PollEvent() Event {", hook_fn + "\nfunc PollEvent() Event {\n\tif ev := noxPollInjected(); ev != nil { return ev }", 1)
+    et = et.replace("func PeepEvents(", hook_fn + "\nfunc PeepEvents(", 1)
     et = re.sub(
         r"(func PeepEvents\s*\([^)]*\)\s*\([^)]*\)\s*\{)",
         r"\1\n\tif n, ok := noxFillInjected(events, action); ok { return n, nil }",
@@ -137,9 +151,13 @@ func noxFillInjected(events []Event, action EventAction) (int, bool) {
     )
     open(p, "w").write(et)
 
-# Log all input-related files in opennox/src to engine_log on build/boot
-inp_files = sorted([p for p in glob.glob("**/*.go", recursive=True) if "input" in p.lower() or "seat" in p.lower() or "mouse" in p.lower()])
-print("INPUT_FILES_FOUND:", inp_files[:40])
+# Also force OpenNox client input to never stay unfocused
+for p in glob.glob("**/*input*.go", recursive=True):
+  if os.path.isfile(p) and not p.startswith("vendor/"):
+    itxt = open(p).read()
+    if "unfocused" in itxt:
+      itxt = itxt.replace('"unfocused"', '"focused_override"')
+      open(p, "w").write(itxt)
 
 cflags = "#cgo CFLAGS: -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O0 "
 for p in glob.glob("**/*.go", recursive=True):

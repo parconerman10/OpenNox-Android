@@ -25,50 +25,76 @@ for p in glob.glob("vendor/**/go-gl/gl/**/procaddr.go", recursive=True):
   txt = open(p).read().replace("return fmt.Errorf", "// ignore: _ = fmt.Errorf")
   open(p, "w").write(txt)
 
+# Inspect & Hook opennox/src/client/input directly!
+inp_dir = "client/input"
+if os.path.isdir(inp_dir):
+  for fn in sorted(os.listdir(inp_dir)):
+    if fn.endswith(".go"):
+      fp = os.path.join(inp_dir, fn)
+      txt = open(fp).read()
+      print("=== CLIENT_INPUT_FILE:", fp, "===")
+      for line in txt.splitlines():
+        if line.startswith(("func ", "type ", "\t" + "On", "\t" + "Set", "var ", "const ")):
+          print("  ", line)
+      # Force focused = true everywhere in client/input
+      if "unfocused" in txt:
+        txt = txt.replace('"unfocused"', '"focused_forced"')
+        txt = re.sub(r"(\w+\.focused\s*=\s*)false", r"\1true", txt)
+        open(fp, "w").write(txt)
+
+# Also hook vendor/**/sdl/events.go with proper SDL_BUTTON_RIGHT = 3 (ButtonRight)
 for p in glob.glob("vendor/**/sdl/events.go", recursive=True):
   et = open(p).read()
+  # Check how MouseButtonEvent is defined in this go-sdl2 fork
+  m_def = re.search(r"type MouseButtonEvent struct\s*\{([^}]+)\}", et)
+  if m_def:
+    print("=== MouseButtonEvent STRUCT ===\n" + m_def.group(0))
   if "func PeepEvents(" in et and "noxPollInjected" not in et:
     c_imp = '''/*
 extern int nox_pop_injected_event(int *etype, int *x, int *y, int *btn, int *down, int *scan, int *sym);
 */
 import "C"'''
-    hook_fn = '''
+    # Determine exact field type for MouseButtonEvent.Button
+    btn_cast = "uint8(btn)"
+    if m_def and "ButtonStateMask" in m_def.group(1):
+      btn_cast = "ButtonStateMask(btn)"
+    hook_fn = f'''
 var noxLastX, noxLastY int32 = 666, 290
 var noxFocusStep int = 0
 
-func noxPollInjected() Event {
-	if noxFocusStep < 4 {
+func noxPollInjected() Event {{
+	if noxFocusStep < 4 {{
 		noxFocusStep++
 		wid := uint32(1)
-		if noxFocusStep > 2 {
+		if noxFocusStep > 2 {{
 			wid = 2
-		}
+		}}
 		evType := WindowEventID(WINDOWEVENT_FOCUS_GAINED)
-		if noxFocusStep%2 == 0 {
+		if noxFocusStep%2 == 0 {{
 			evType = WindowEventID(WINDOWEVENT_ENTER)
-		}
-		return &WindowEvent{
+		}}
+		return &WindowEvent{{
 			Type:      WINDOWEVENT,
 			Timestamp: GetTicks(),
 			WindowID:  wid,
 			Event:     evType,
-		}
-	}
+		}}
+	}}
 	var etype, x, y, btn, down, scan, sym C.int
-	if C.nox_pop_injected_event(&etype, &x, &y, &btn, &down, &scan, &sym) == 0 {
+	if C.nox_pop_injected_event(&etype, &x, &y, &btn, &down, &scan, &sym) == 0 {{
 		return nil
-	}
-	switch int(etype) {
+	}}
+	switch int(etype) {{
 	case 1:
 		var st ButtonStateMask
-		if btn != 0 {
+		if btn != 0 {{
 			st = ButtonRMask()
-		}
+		}}
 		dx := int32(x) - noxLastX
 		dy := int32(y) - noxLastY
 		noxLastX = int32(x)
 		noxLastY = int32(y)
-		return &MouseMotionEvent{
+		return &MouseMotionEvent{{
 			Type:      MOUSEMOTION,
 			Timestamp: GetTicks(),
 			WindowID:  1,
@@ -77,62 +103,62 @@ func noxPollInjected() Event {
 			Y:         int32(y),
 			XRel:      dx,
 			YRel:      dy,
-		}
+		}}
 	case 2:
 		t := MOUSEBUTTONUP
 		st := ButtonState(RELEASED)
-		if down != 0 {
+		if down != 0 {{
 			t = MOUSEBUTTONDOWN
 			st = ButtonState(PRESSED)
-		}
+		}}
 		noxLastX = int32(x)
 		noxLastY = int32(y)
-		return &MouseButtonEvent{
+		return &MouseButtonEvent{{
 			Type:      t,
 			Timestamp: GetTicks(),
 			WindowID:  1,
-			Button:    ButtonStateMask(btn),
+			Button:    {btn_cast},
 			State:     st,
 			Clicks:    1,
 			X:         int32(x),
 			Y:         int32(y),
-		}
+		}}
 	case 3:
 		t := KEYUP
 		st := ButtonState(RELEASED)
-		if down != 0 {
+		if down != 0 {{
 			t = KEYDOWN
 			st = ButtonState(PRESSED)
-		}
-		return &KeyboardEvent{
+		}}
+		return &KeyboardEvent{{
 			Type:      t,
 			Timestamp: GetTicks(),
 			WindowID:  1,
 			State:     st,
-			Keysym: Keysym{
+			Keysym: Keysym{{
 				Scancode: Scancode(scan),
 				Sym:      Keycode(sym),
-			},
-		}
-	}
+			}},
+		}}
+	}}
 	return nil
-}
+}}
 
-func noxFillInjected(events []Event, action EventAction) (int, bool) {
-	if action != GETEVENT || len(events) == 0 {
+func noxFillInjected(events []Event, action EventAction) (int, bool) {{
+	if action != GETEVENT || len(events) == 0 {{
 		return 0, false
-	}
+	}}
 	n := 0
-	for n < len(events) {
+	for n < len(events) {{
 		ev := noxPollInjected()
-		if ev == nil {
+		if ev == nil {{
 			break
-		}
+		}}
 		events[n] = ev
 		n++
-	}
+	}}
 	return n, n > 0
-}
+}}
 '''
     et = et.replace('import "C"', c_imp, 1)
     et = et.replace("func PeepEvents(", hook_fn + "\nfunc PeepEvents(", 1)
@@ -143,14 +169,6 @@ func noxFillInjected(events []Event, action EventAction) (int, bool) {
         count=1,
     )
     open(p, "w").write(et)
-
-for p in glob.glob("**/*input*.go", recursive=True):
-  if os.path.isfile(p) and not p.startswith("vendor/"):
-    itxt = open(p).read()
-    if "unfocused" in itxt:
-      itxt = itxt.replace('"unfocused"', '"focused_override"')
-      itxt = re.sub(r"(\w+\.focused\s*=\s*)false", r"\1true", itxt)
-      open(p, "w").write(itxt)
 
 cflags = "#cgo CFLAGS: -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O0 "
 for p in glob.glob("**/*.go", recursive=True):

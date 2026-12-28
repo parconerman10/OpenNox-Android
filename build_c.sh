@@ -312,6 +312,77 @@ mkdir -p cmd/android_nox
 MOD=$(awk '/^module /{print $2; exit}' go.mod)
 cat << EOF > cmd/android_nox/main.go
 package main
+/*
+#include <stdlib.h>
+#include "crash.h"
+*/
+import "C"
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime/debug"
+	"strings"
+	"syscall"
+	"unsafe"
+	opennox "${MOD}"
+)
+//export SDL_main
+func SDL_main(argc C.int, argv **C.char) C.int {
+	dir := "/storage/emulated/0/Download/noxrpg"
+	_ = os.Chdir(dir)
+	var paths []string
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && p != dir {
+			paths = append(paths, p)
+		}
+		return nil
+	})
+	for i := len(paths) - 1; i >= 0; i-- {
+		p := paths[i]
+		b := filepath.Base(p)
+		lo := strings.ToLower(b)
+		if b != lo {
+			_ = os.Rename(p, filepath.Join(filepath.Dir(p), lo))
+		}
+	}
+	_ = os.Remove(filepath.Join(dir, "alsoft.conf"))
+	_ = os.WriteFile(filepath.Join(dir, "nox.cfg"), []byte("FX_VOLUME = 100\r\nDIALOG_VOLUME = 100\r\nMUSIC_VOLUME = 100\r\n"), 0644)
+	_ = os.Setenv("NOX_DATA", dir)
+	_ = os.Setenv("NOX_DATA_DIR", dir)
+	_ = os.Setenv("HOME", dir)
+	_ = os.Setenv("XDG_CONFIG_HOME", dir)
+	_ = os.Setenv("ALSOFT_DRIVERS", "sdl2")
+	_ = os.Setenv("GODEBUG", "asyncpreemptoff=1,cgocheck=0")
+	_ = os.Setenv("GOMEMLIMIT", "180MiB")
+	debug.SetGCPercent(20)
+	debug.SetTraceback("all")
+	if f, err := os.Create(dir + "/engine_log.txt"); err == nil {
+		syscall.Dup2(int(f.Fd()), 1)
+		syscall.Dup2(int(f.Fd()), 2)
+		os.Stdout = f
+		os.Stderr = f
+	}
+	C._nox_install_sig()
+	args := make([]string, int(argc))
+	ptr := (*[1 << 16]*C.char)(unsafe.Pointer(argv))[:argc:argc]
+	for i, s := range ptr {
+		args[i] = C.GoString(s)
+	}
+	fmt.Println("BOOT ARGS:", args)
+	os.Args = args
+	if err := opennox.RunArgs(args); err != nil {
+		fmt.Println("ERR:", err)
+		return 1
+	}
+	return 0
+}
+func main() {}
+EOF
+
+cat << 'EOF' > cmd/android_nox/android_jni_bridge.go
+package main
 
 /*
 #include <jni.h>
@@ -438,3 +509,4 @@ export CXX="$TC/armv7a-linux-androideabi24-clang++"
 export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O0 -D_FORTIFY_SOURCE=0 -Wno-everything"
 export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
 go build -mod=vendor -buildmode=c-shared -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
+    

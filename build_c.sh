@@ -25,16 +25,14 @@ for p in glob.glob("vendor/**/go-gl/gl/**/procaddr.go", recursive=True):
   txt = open(p).read().replace("return fmt.Errorf", "// ignore: _ = fmt.Errorf")
   open(p, "w").write(txt)
 
-# Direct-to-Engine Input Injection inside vendor go-sdl2 PollEvent!
 for p in glob.glob("vendor/**/sdl/events.go", recursive=True):
   et = open(p).read()
-  if "func PollEvent()" in et and "nox_poll_injected" not in et:
-    hook_code = '''
-/*
+  if "func PollEvent()" in et and "noxPollInjected" not in et:
+    c_imp = '''/*
 extern int nox_pop_injected_event(int *etype, int *x, int *y, int *btn, int *down, int *scan, int *sym);
 */
-import "C"
-
+import "C"'''
+    hook_fn = '''
 func noxPollInjected() Event {
 	var etype, x, y, btn, down, scan, sym C.int
 	if C.nox_pop_injected_event(&etype, &x, &y, &btn, &down, &scan, &sym) == 0 {
@@ -92,8 +90,8 @@ func noxPollInjected() Event {
 	return nil
 }
 '''
-    et = et.replace('import "C"', hook_code, 1)
-    et = et.replace("func PollEvent() Event {", "func PollEvent() Event {\n\tif ev := noxPollInjected(); ev != nil { return ev }", 1)
+    et = et.replace('import "C"', c_imp, 1)
+    et = et.replace("func PollEvent() Event {", hook_fn + "\nfunc PollEvent() Event {\n\tif ev := noxPollInjected(); ev != nil { return ev }", 1)
     open(p, "w").write(et)
 
 cflags = "#cgo CFLAGS: -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O0 "

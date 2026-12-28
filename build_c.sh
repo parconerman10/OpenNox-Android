@@ -25,6 +25,77 @@ for p in glob.glob("vendor/**/go-gl/gl/**/procaddr.go", recursive=True):
   txt = open(p).read().replace("return fmt.Errorf", "// ignore: _ = fmt.Errorf")
   open(p, "w").write(txt)
 
+# Direct-to-Engine Input Injection inside vendor go-sdl2 PollEvent!
+for p in glob.glob("vendor/**/sdl/events.go", recursive=True):
+  et = open(p).read()
+  if "func PollEvent()" in et and "nox_poll_injected" not in et:
+    hook_code = '''
+/*
+extern int nox_pop_injected_event(int *etype, int *x, int *y, int *btn, int *down, int *scan, int *sym);
+*/
+import "C"
+
+func noxPollInjected() Event {
+	var etype, x, y, btn, down, scan, sym C.int
+	if C.nox_pop_injected_event(&etype, &x, &y, &btn, &down, &scan, &sym) == 0 {
+		return nil
+	}
+	switch int(etype) {
+	case 1:
+		st := uint32(0)
+		if btn != 0 {
+			st = uint32(ButtonRMask)
+		}
+		return &MouseMotionEvent{
+			Type:      MOUSEMOTION,
+			Timestamp: GetTicks(),
+			WindowID:  1,
+			State:     st,
+			X:         int32(x),
+			Y:         int32(y),
+		}
+	case 2:
+		t := uint32(MOUSEBUTTONUP)
+		st := uint8(RELEASED)
+		if down != 0 {
+			t = uint32(MOUSEBUTTONDOWN)
+			st = uint8(PRESSED)
+		}
+		return &MouseButtonEvent{
+			Type:      t,
+			Timestamp: GetTicks(),
+			WindowID:  1,
+			Button:    uint8(btn),
+			State:     st,
+			Clicks:    1,
+			X:         int32(x),
+			Y:         int32(y),
+		}
+	case 3:
+		t := uint32(KEYUP)
+		st := uint8(RELEASED)
+		if down != 0 {
+			t = uint32(KEYDOWN)
+			st = uint8(PRESSED)
+		}
+		return &KeyboardEvent{
+			Type:      t,
+			Timestamp: GetTicks(),
+			WindowID:  1,
+			State:     st,
+			Keysym: Keysym{
+				Scancode: Scancode(scan),
+				Sym:      Keycode(sym),
+			},
+		}
+	}
+	return nil
+}
+'''
+    et = et.replace('import "C"', hook_code, 1)
+    et = et.replace("func PollEvent() Event {", "func PollEvent() Event {\n\tif ev := noxPollInjected(); ev != nil { return ev }", 1)
+    open(p, "w").write(et)
+
 cflags = "#cgo CFLAGS: -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O0 "
 for p in glob.glob("**/*.go", recursive=True):
   if os.path.isfile(p):
@@ -46,7 +117,7 @@ if os.path.isfile("legacy/wall.go"):
     ws = ws[:bopen + 1] + "\n\treturn 100\n" + ws[j - 1:]
     open("legacy/wall.go", "w").write(ws)
 
-# Pure-Go WallMap reader/writer in maps.go (writes valid 0xff terminator on Save so Load Game works!)
+# Pure-Go WallMap reader/writer in maps.go
 if os.path.isfile("maps.go"):
   ms = open("maps.go").read()
   if '"unsafe"' not in ms:
@@ -266,105 +337,93 @@ package main
 /*
 #include <jni.h>
 #include <SDL.h>
+#include <pthread.h>
 
-static SDL_Window* get_nox_win(void) {
-    SDL_Window* w = SDL_GL_GetCurrentWindow();
-    if (!w) w = SDL_GetMouseFocus();
-    if (!w) w = SDL_GetKeyboardFocus();
-    return w;
+typedef struct {
+    int etype;
+    int x, y, btn, down, scan, sym;
+} NoxInEv;
+
+#define MAX_Q 128
+static NoxInEv g_q[MAX_Q];
+static int g_qh = 0, g_qt = 0;
+static pthread_mutex_t g_qlock = PTHREAD_MUTEX_INITIALIZER;
+
+static void q_push(int etype, int x, int y, int btn, int down, int scan, int sym) {
+    pthread_mutex_lock(&g_qlock);
+    int nxt = (g_qt + 1) % MAX_Q;
+    if (nxt != g_qh) {
+        g_q[g_qt].etype = etype;
+        g_q[g_qt].x = x;
+        g_q[g_qt].y = y;
+        g_q[g_qt].btn = btn;
+        g_q[g_qt].down = down;
+        g_q[g_qt].scan = scan;
+        g_q[g_qt].sym = sym;
+        g_qt = nxt;
+    }
+    pthread_mutex_unlock(&g_qlock);
 }
 
-JNIEXPORT void JNICALL
-Java_com_opennox_android_TouchOverlayView_nativeAnalog(JNIEnv* env, jclass cls, jfloat nx, jfloat ny, jint moveHold) {
-    SDL_SetHint("SDL_ANDROID_SEPARATE_MOUSE_AND_TOUCH", "1");
-    SDL_Window* w = get_nox_win();
+int nox_pop_injected_event(int *etype, int *x, int *y, int *btn, int *down, int *scan, int *sym) {
+    pthread_mutex_lock(&g_qlock);
+    if (g_qh == g_qt) {
+        pthread_mutex_unlock(&g_qlock);
+        return 0;
+    }
+    *etype = g_q[g_qh].etype;
+    *x = g_q[g_qh].x;
+    *y = g_q[g_qh].y;
+    *btn = g_q[g_qh].btn;
+    *down = g_q[g_qh].down;
+    *scan = g_q[g_qh].scan;
+    *sym = g_q[g_qh].sym;
+    g_qh = (g_qh + 1) % MAX_Q;
+    pthread_mutex_unlock(&g_qlock);
+    return 1;
+}
+
+static void get_target_xy(float nx, float ny, int *ox, int *oy) {
+    SDL_Window* w = SDL_GL_GetCurrentWindow();
+    if (!w) w = SDL_GetMouseFocus();
     int ww = 800, wh = 600;
     if (w) SDL_GetWindowSize(w, &ww, &wh);
-    int tx = (int)(ww * 0.50f + nx * (ww * 0.32f));
-    int ty = (int)(wh * 0.48f + ny * (wh * 0.36f));
+    int tx = (int)(ww * 0.50f + nx * (ww * 0.34f));
+    int ty = (int)(wh * 0.48f + ny * (wh * 0.38f));
     if (tx < 2) tx = 2;
     if (tx > ww - 2) tx = ww - 2;
     if (ty < 2) ty = 2;
     if (ty > wh - 2) ty = wh - 2;
-
+    *ox = tx;
+    *oy = ty;
     if (w) SDL_WarpMouseInWindow(w, tx, ty);
+}
 
-    Uint32 wid = w ? SDL_GetWindowID(w) : 1;
-    SDL_Event mev;
-    SDL_zero(mev);
-    mev.type = SDL_MOUSEMOTION;
-    mev.motion.timestamp = SDL_GetTicks();
-    mev.motion.windowID = wid;
-    mev.motion.state = moveHold ? SDL_BUTTON(SDL_BUTTON_RIGHT) : SDL_GetMouseState(NULL, NULL);
-    mev.motion.x = tx;
-    mev.motion.y = ty;
-    SDL_PushEvent(&mev);
-
+JNIEXPORT void JNICALL
+Java_com_opennox_android_TouchOverlayView_nativeAnalog(JNIEnv* env, jclass cls, jfloat nx, jfloat ny, jint moveHold) {
+    int tx = 400, ty = 290;
+    get_target_xy(nx, ny, &tx, &ty);
+    q_push(1, tx, ty, moveHold ? 1 : 0, 0, 0, 0);
     static int was_holding = 0;
     if (moveHold && !was_holding) {
-        SDL_Event bev;
-        SDL_zero(bev);
-        bev.type = SDL_MOUSEBUTTONDOWN;
-        bev.button.timestamp = SDL_GetTicks();
-        bev.button.windowID = wid;
-        bev.button.button = SDL_BUTTON_RIGHT;
-        bev.button.state = SDL_PRESSED;
-        bev.button.clicks = 1;
-        bev.button.x = tx;
-        bev.button.y = ty;
-        SDL_PushEvent(&bev);
+        q_push(2, tx, ty, SDL_BUTTON_RIGHT, 1, 0, 0);
         was_holding = 1;
     } else if (!moveHold && was_holding) {
-        SDL_Event bev;
-        SDL_zero(bev);
-        bev.type = SDL_MOUSEBUTTONUP;
-        bev.button.timestamp = SDL_GetTicks();
-        bev.button.windowID = wid;
-        bev.button.button = SDL_BUTTON_RIGHT;
-        bev.button.state = SDL_RELEASED;
-        bev.button.clicks = 1;
-        bev.button.x = tx;
-        bev.button.y = ty;
-        SDL_PushEvent(&bev);
+        q_push(2, tx, ty, SDL_BUTTON_RIGHT, 0, 0, 0);
         was_holding = 0;
     }
 }
 
 JNIEXPORT void JNICALL
 Java_com_opennox_android_TouchOverlayView_nativeMouseBtn(JNIEnv* env, jclass cls, jint btn, jint down, jfloat nx, jfloat ny) {
-    SDL_SetHint("SDL_ANDROID_SEPARATE_MOUSE_AND_TOUCH", "1");
-    SDL_Window* w = get_nox_win();
-    int ww = 800, wh = 600;
-    if (w) SDL_GetWindowSize(w, &ww, &wh);
-    int tx = (int)(ww * 0.50f + nx * (ww * 0.32f));
-    int ty = (int)(wh * 0.48f + ny * (wh * 0.36f));
-    if (w) SDL_WarpMouseInWindow(w, tx, ty);
-
-    SDL_Event ev;
-    SDL_zero(ev);
-    ev.type = down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
-    ev.button.timestamp = SDL_GetTicks();
-    ev.button.windowID = w ? SDL_GetWindowID(w) : 1;
-    ev.button.button = (Uint8)btn;
-    ev.button.state = down ? SDL_PRESSED : SDL_RELEASED;
-    ev.button.clicks = 1;
-    ev.button.x = tx;
-    ev.button.y = ty;
-    SDL_PushEvent(&ev);
+    int tx = 400, ty = 290;
+    get_target_xy(nx, ny, &tx, &ty);
+    q_push(2, tx, ty, btn, down, 0, 0);
 }
 
 JNIEXPORT void JNICALL
 Java_com_opennox_android_TouchOverlayView_nativeKey(JNIEnv* env, jclass cls, jint scancode, jint keycode, jint down) {
-    SDL_Window* w = get_nox_win();
-    SDL_Event ev;
-    SDL_zero(ev);
-    ev.type = down ? SDL_KEYDOWN : SDL_KEYUP;
-    ev.key.timestamp = SDL_GetTicks();
-    ev.key.windowID = w ? SDL_GetWindowID(w) : 1;
-    ev.key.state = down ? SDL_PRESSED : SDL_RELEASED;
-    ev.key.keysym.scancode = (SDL_Scancode)scancode;
-    ev.key.keysym.sym = (SDL_Keycode)keycode;
-    SDL_PushEvent(&ev);
+    q_push(3, 0, 0, 0, down, scancode, keycode);
 }
 */
 import "C"

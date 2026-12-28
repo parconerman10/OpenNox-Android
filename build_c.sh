@@ -25,35 +25,28 @@ for p in glob.glob("vendor/**/go-gl/gl/**/procaddr.go", recursive=True):
   txt = open(p).read().replace("return fmt.Errorf", "// ignore: _ = fmt.Errorf")
   open(p, "w").write(txt)
 
-# Direct Hook into OpenNox client/input/input.go!
 inp_go = "client/input/input.go"
 if os.path.isfile(inp_go):
   itxt = open(inp_go).read()
-  print("=== FULL input.go ===")
-  print(itxt)
   if "nox_get_direct_state" not in itxt:
     c_bridge = '''/*
 extern void nox_get_direct_state(int *active, int *x, int *y, int *rmb, int *lmb);
 */
 import "C"
 '''
-    # Add import "C" right after package input
     itxt = itxt.replace("package input\n", "package input\n\n" + c_bridge, 1)
-    # Hook GetMousePos
     itxt = re.sub(
         r"(func \(h \*Handler\) GetMousePos\(\) image\.Point \{)",
         r"\1\n\tvar act, tx, ty, rmb, lmb C.int\n\tC.nox_get_direct_state(&act, &tx, &ty, &rmb, &lmb)\n\tif act != 0 || lmb != 0 {\n\t\treturn image.Point{X: int(tx), Y: int(ty)}\n\t}",
         itxt,
         count=1,
     )
-    # Hook IsMousePressed
     itxt = re.sub(
         r"(func \(h \*Handler\) IsMousePressed\(btn seat\.MouseButton\) bool \{)",
         r"\1\n\tvar act, tx, ty, rmb, lmb C.int\n\tC.nox_get_direct_state(&act, &tx, &ty, &rmb, &lmb)\n\tif rmb != 0 && btn == seat.MouseButtonRight {\n\t\treturn true\n\t}\n\tif lmb != 0 && btn == seat.MouseButtonLeft {\n\t\treturn true\n\t}",
         itxt,
         count=1,
     )
-    # Hook Tick() to apply ChangeMousePos and mouse button transitions directly!
     tick_hook = '''
 	var dAct, dTx, dTy, dRmb, dLmb C.int
 	C.nox_get_direct_state(&dAct, &dTx, &dTy, &dRmb, &dLmb)
@@ -66,7 +59,7 @@ import "C"
 		if h.noxPrevRmb {
 			st = MouseDown
 		}
-		h.nox_client_mouseBtnStateApply(h.CurrentSeq(), &noxMouseStateInt{btn: MouseRight, state: st}, image.Point{X: int(dTx), Y: int(dTy)}, MouseRight)
+		h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &noxMouseStateInt{btn: MouseRight, state: st}, image.Point{X: int(dTx), Y: int(dTy)}, MouseRight)
 	}
 	if (dLmb != 0) != h.noxPrevLmb {
 		h.noxPrevLmb = (dLmb != 0)
@@ -74,7 +67,7 @@ import "C"
 		if h.noxPrevLmb {
 			st = MouseDown
 		}
-		h.nox_client_mouseBtnStateApply(h.CurrentSeq(), &noxMouseStateInt{btn: MouseLeft, state: st}, image.Point{X: int(dTx), Y: int(dTy)}, MouseLeft)
+		h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &noxMouseStateInt{btn: MouseLeft, state: st}, image.Point{X: int(dTx), Y: int(dTy)}, MouseLeft)
 	}
 '''
     itxt = itxt.replace("type Handler struct {", "type Handler struct {\n\tnoxPrevRmb bool\n\tnoxPrevLmb bool", 1)
@@ -88,7 +81,6 @@ import "C"
     itxt = re.sub(r"(\w+\.focused\s*=\s*)false", r"\1true", itxt)
     open(inp_go, "w").write(itxt)
 
-# Keep keyboard event injection via vendor/**/sdl/events.go (already works for BOOK, SET, etc.!)
 for p in glob.glob("vendor/**/sdl/events.go", recursive=True):
   et = open(p).read()
   if "func PeepEvents(" in et and "noxPollInjected" not in et:
@@ -305,6 +297,12 @@ static void _nox_install_sig(void) {
   struct sigaction sa;
   sa.sa_sigaction = _nox_siginfo;
   sigemptyset(&sa.sa_mask);
+  sa.sa_flags = SA_SIGINFO;
+  sigaction(SIGSEGV, &sa, NULL);
+  sigaction(SIGABRT, &sa, NULL);
+  sigaction(SIGBUS, &sa, NULL);
+}
+EOF
 MOD=$(awk '/^module /{print $2; exit}' go.mod)
 cat << EOF > cmd/android_nox/main.go
 package main

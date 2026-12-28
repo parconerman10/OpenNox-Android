@@ -27,7 +27,7 @@ for p in glob.glob("vendor/**/go-gl/gl/**/procaddr.go", recursive=True):
 
 for p in glob.glob("vendor/**/sdl/events.go", recursive=True):
   et = open(p).read()
-  if "func PollEvent()" in et and "noxPollInjected" not in et:
+  if "func PeepEvents(" in et and "noxFillInjected" not in et:
     c_imp = '''/*
 extern int nox_pop_injected_event(int *etype, int *x, int *y, int *btn, int *down, int *scan, int *sym);
 */
@@ -95,9 +95,31 @@ func noxPollInjected() Event {
 	}
 	return nil
 }
+
+func noxFillInjected(events []Event, action EventAction) (int, bool) {
+	if action != GETEVENT || len(events) == 0 {
+		return 0, false
+	}
+	n := 0
+	for n < len(events) {
+		ev := noxPollInjected()
+		if ev == nil {
+			break
+		}
+		events[n] = ev
+		n++
+	}
+	return n, n > 0
+}
 '''
     et = et.replace('import "C"', c_imp, 1)
-    et = et.replace("func PollEvent() Event {", hook_fn + "\nfunc PollEvent() Event {\n\tif ev := noxPollInjected(); ev != nil { return ev }", 1)
+    et = et.replace("func PeepEvents(", hook_fn + "\nfunc PeepEvents(", 1)
+    et = re.sub(
+        r"(func PeepEvents\s*\([^)]*\)\s*\([^)]*\)\s*\{)",
+        r"\1\n\tif n, ok := noxFillInjected(events, action); ok { return n, nil }",
+        et,
+        count=1,
+    )
     open(p, "w").write(et)
 
 cflags = "#cgo CFLAGS: -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O0 "

@@ -26,7 +26,38 @@ for p in glob.glob("vendor/**/go-gl/gl/**/procaddr.go", recursive=True):
   open(p, "w").write(txt)
 
 inp_go = "client/input/input.go"
-if os.path.isfile(inp_go):
+mouse_go = "client/input/mouse.go"
+if os.path.isfile(inp_go) and os.path.isfile(mouse_go):
+  mtxt = open(mouse_go).read()
+  # Extract exact MouseButton constants, MouseState constants, and noxMouseStateInt fields
+  m_r = re.search(r"\b(\w*Right\w*)\s*MouseButton\b", mtxt)
+  m_l = re.search(r"\b(\w*Left\w*)\s*MouseButton\b", mtxt)
+  m_dn = re.search(r"\b(\w*Down\w*)\s*MouseState\b", mtxt)
+  m_up = re.search(r"\b(\w*Up\w*)\s*MouseState\b", mtxt)
+  m_st = re.search(r"type noxMouseStateInt struct\s*\{([^}]+)\}", mtxt)
+  btn_r = m_r.group(1) if m_r else "MouseButton(2)"
+  btn_l = m_l.group(1) if m_l else "MouseButton(1)"
+  st_dn = m_dn.group(1) if m_dn else "MouseState(1)"
+  st_up = m_up.group(1) if m_up else "MouseState(2)"
+  st_fields = m_st.group(1).strip().splitlines() if m_st else []
+  print("DETECTED MOUSE CONSTS:", btn_r, btn_l, st_dn, st_up, st_fields)
+
+  # Build valid struct literal for noxMouseStateInt based on actual fields
+  lit_parts = []
+  for fl in st_fields:
+    parts = fl.strip().split()
+    if len(parts) >= 2:
+      fname, ftype = parts[0], parts[1]
+      if "MouseButton" in ftype:
+        lit_parts.append(f"{fname}: mb")
+      elif "MouseStateCode" in ftype:
+        lit_parts.append(f"{fname}: ToMouseState(mb, mst)")
+      elif "MouseState" in ftype:
+        lit_parts.append(f"{fname}: mst")
+      elif "Point" in ftype:
+        lit_parts.append(f"{fname}: pos")
+  struct_lit = "noxMouseStateInt{" + ", ".join(lit_parts) + "}"
+
   itxt = open(inp_go).read()
   if "nox_get_direct_state" not in itxt:
     c_bridge = '''/*
@@ -47,28 +78,34 @@ import "C"
         itxt,
         count=1,
     )
-    tick_hook = '''
+    tick_hook = f'''
 	var dAct, dTx, dTy, dRmb, dLmb C.int
 	C.nox_get_direct_state(&dAct, &dTx, &dTy, &dRmb, &dLmb)
-	if dAct != 0 || dLmb != 0 {
-		h.ChangeMousePos(image.Point{X: int(dTx), Y: int(dTy)}, true)
-	}
-	if (dRmb != 0) != h.noxPrevRmb {
+	if dAct != 0 || dLmb != 0 {{
+		h.ChangeMousePos(image.Point{{X: int(dTx), Y: int(dTy)}}, true)
+	}}
+	if (dRmb != 0) != h.noxPrevRmb {{
 		h.noxPrevRmb = (dRmb != 0)
-		st := MouseUp
-		if h.noxPrevRmb {
-			st = MouseDown
-		}
-		h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &noxMouseStateInt{btn: MouseRight, state: st}, image.Point{X: int(dTx), Y: int(dTy)}, MouseRight)
-	}
-	if (dLmb != 0) != h.noxPrevLmb {
+		mb := {btn_r}
+		mst := {st_up}
+		if h.noxPrevRmb {{
+			mst = {st_dn}
+		}}
+		pos := image.Point{{X: int(dTx), Y: int(dTy)}}
+		ev := {struct_lit}
+		h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &ev, pos, mb)
+	}}
+	if (dLmb != 0) != h.noxPrevLmb {{
 		h.noxPrevLmb = (dLmb != 0)
-		st := MouseUp
-		if h.noxPrevLmb {
-			st = MouseDown
-		}
-		h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &noxMouseStateInt{btn: MouseLeft, state: st}, image.Point{X: int(dTx), Y: int(dTy)}, MouseLeft)
-	}
+		mb := {btn_l}
+		mst := {st_up}
+		if h.noxPrevLmb {{
+			mst = {st_dn}
+		}}
+		pos := image.Point{{X: int(dTx), Y: int(dTy)}}
+		ev := {struct_lit}
+		h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &ev, pos, mb)
+	}}
 '''
     itxt = itxt.replace("type Handler struct {", "type Handler struct {\n\tnoxPrevRmb bool\n\tnoxPrevLmb bool", 1)
     itxt = re.sub(
@@ -261,48 +298,6 @@ def fix_mem_ptrs(code):
       if code[j] == '(': depth += 1
       elif code[j] == ')': depth -= 1
       j += 1
-    inner = fix_mem_ptrs(code[m.end():j-1])
-    out.append(f"((({tname}*)({fn}({inner})))->v)")
-    i = j
-  return "".join(out)
-
-for p in glob.glob("legacy/*.c"):
-  s = open(p).read()
-  s2 = fix_mem_ptrs(fix_casts(s))
-  if s2 != s:
-    open(p, "w").write(packed_hdr + s2)
-EOF
-python3 patch.py
-
-mkdir -p cmd/android_nox
-cat << 'EOF' > cmd/android_nox/crash.h
-#define _GNU_SOURCE
-#include <signal.h>
-#include <stdio.h>
-#include <unistd.h>
-#include <dlfcn.h>
-#include <ucontext.h>
-static void _nox_siginfo(int sig, siginfo_t *info, void *uctx) {
-  Dl_info dli;
-  void *addr = info ? info->si_addr : 0;
-  ucontext_t *uc = (ucontext_t *)uctx;
-  void *pc = uc ? (void *)uc->uc_mcontext.arm_pc : 0;
-  dprintf(2, "\n=== NATIVE CRASH SIGNAL %d at addr=%p pc=%p code=%d ===\n", sig, addr, pc, info ? info->si_code : 0);
-  if (pc && dladdr(pc, &dli) && dli.dli_sname) {
-    dprintf(2, "PC SYMBOL: %s + 0x%x\n", dli.dli_sname, (unsigned)((char*)pc - (char*)dli.dli_saddr));
-  }
-  _exit(128 + sig);
-}
-static void _nox_install_sig(void) {
-  struct sigaction sa;
-  sa.sa_sigaction = _nox_siginfo;
-  sigemptyset(&sa.sa_mask);
-  sa.sa_flags = SA_SIGINFO;
-  sigaction(SIGSEGV, &sa, NULL);
-  sigaction(SIGABRT, &sa, NULL);
-  sigaction(SIGBUS, &sa, NULL);
-}
-EOF
 MOD=$(awk '/^module /{print $2; exit}' go.mod)
 cat << EOF > cmd/android_nox/main.go
 package main

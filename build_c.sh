@@ -59,11 +59,17 @@ func noxPollInjected() Event {
 			t = MOUSEBUTTONDOWN
 			st = ButtonState(PRESSED)
 		}
+		bmask := ButtonLMask()
+		if int(btn) == 3 {
+			bmask = ButtonRMask()
+		} else if int(btn) == 2 {
+			bmask = ButtonMMask()
+		}
 		return &MouseButtonEvent{
 			Type:      t,
 			Timestamp: GetTicks(),
 			WindowID:  1,
-			Button:    ButtonStateMask(btn),
+			Button:    bmask,
 			State:     st,
 			Clicks:    1,
 			X:         int32(x),
@@ -384,8 +390,17 @@ int nox_pop_injected_event(int *etype, int *x, int *y, int *btn, int *down, int 
 static void get_target_xy(float nx, float ny, int *ox, int *oy) {
     SDL_Window* w = SDL_GL_GetCurrentWindow();
     if (!w) w = SDL_GetMouseFocus();
-    int ww = 800, wh = 600;
-    if (w) SDL_GetWindowSize(w, &ww, &wh);
+    int ww = 1280, wh = 600;
+    if (w) {
+        int dw = 0, dh = 0;
+        SDL_GL_GetDrawableSize(w, &dw, &dh);
+        if (dw > 0 && dh > 0) {
+            wh = 600;
+            ww = (dw * 600) / dh;
+        } else {
+            SDL_GetWindowSize(w, &ww, &wh);
+        }
+    }
     int tx = (int)(ww * 0.50f + nx * (ww * 0.34f));
     int ty = (int)(wh * 0.48f + ny * (wh * 0.38f));
     if (tx < 2) tx = 2;
@@ -399,7 +414,7 @@ static void get_target_xy(float nx, float ny, int *ox, int *oy) {
 
 JNIEXPORT void JNICALL
 Java_com_opennox_android_TouchOverlayView_nativeAnalog(JNIEnv* env, jclass cls, jfloat nx, jfloat ny, jint moveHold) {
-    int tx = 400, ty = 290;
+    int tx = 640, ty = 290;
     get_target_xy(nx, ny, &tx, &ty);
     q_push(1, tx, ty, moveHold ? 1 : 0, 0, 0, 0);
     static int was_holding = 0;
@@ -414,7 +429,7 @@ Java_com_opennox_android_TouchOverlayView_nativeAnalog(JNIEnv* env, jclass cls, 
 
 JNIEXPORT void JNICALL
 Java_com_opennox_android_TouchOverlayView_nativeMouseBtn(JNIEnv* env, jclass cls, jint btn, jint down, jfloat nx, jfloat ny) {
-    int tx = 400, ty = 290;
+    int tx = 640, ty = 290;
     get_target_xy(nx, ny, &tx, &ty);
     q_push(2, tx, ty, btn, down, 0, 0);
 }

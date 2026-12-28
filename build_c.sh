@@ -302,6 +302,11 @@ def fix_mem_ptrs(code):
 
 for p in glob.glob("legacy/*.c"):
   s = open(p).read()
+  s2 = fix_mem_ptrs(fix_casts(s))
+  if s2 != s:
+    open(p, "w").write(packed_hdr + s2)
+EOF
+python3 patch.py
 
 mkdir -p cmd/android_nox
 MOD=$(awk '/^module /{print $2; exit}' go.mod)

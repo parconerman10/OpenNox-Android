@@ -29,7 +29,6 @@ inp_go = "client/input/input.go"
 mouse_go = "client/input/mouse.go"
 if os.path.isfile(inp_go) and os.path.isfile(mouse_go):
   mtxt = open(mouse_go).read()
-  # Extract exact MouseButton constants, MouseState constants, and noxMouseStateInt fields
   m_r = re.search(r"\b(\w*Right\w*)\s*MouseButton\b", mtxt)
   m_l = re.search(r"\b(\w*Left\w*)\s*MouseButton\b", mtxt)
   m_dn = re.search(r"\b(\w*Down\w*)\s*MouseState\b", mtxt)
@@ -40,9 +39,7 @@ if os.path.isfile(inp_go) and os.path.isfile(mouse_go):
   st_dn = m_dn.group(1) if m_dn else "MouseState(1)"
   st_up = m_up.group(1) if m_up else "MouseState(2)"
   st_fields = m_st.group(1).strip().splitlines() if m_st else []
-  print("DETECTED MOUSE CONSTS:", btn_r, btn_l, st_dn, st_up, st_fields)
 
-  # Build valid struct literal for noxMouseStateInt based on actual fields
   lit_parts = []
   for fl in st_fields:
     parts = fl.strip().split()
@@ -298,78 +295,13 @@ def fix_mem_ptrs(code):
       if code[j] == '(': depth += 1
       elif code[j] == ')': depth -= 1
       j += 1
-mkdir -p cmd/android_nox
-MOD=$(awk '/^module /{print $2; exit}' go.mod)
-cat << EOF > cmd/android_nox/main.go
-package main
-/*
-#include <stdlib.h>
-#include "crash.h"
-*/
-import "C"
-import (
-	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
-	"runtime/debug"
-	"strings"
-	"syscall"
-	"unsafe"
-	opennox "${MOD}"
-)
-//export SDL_main
-func SDL_main(argc C.int, argv **C.char) C.int {
-	dir := "/storage/emulated/0/Download/noxrpg"
-	_ = os.Chdir(dir)
-	var paths []string
-	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && p != dir {
-			paths = append(paths, p)
-		}
-		return nil
-	})
-	for i := len(paths) - 1; i >= 0; i-- {
-		p := paths[i]
-		b := filepath.Base(p)
-		lo := strings.ToLower(b)
-		if b != lo {
-			_ = os.Rename(p, filepath.Join(filepath.Dir(p), lo))
-		}
-	}
-	_ = os.Remove(filepath.Join(dir, "alsoft.conf"))
-	_ = os.WriteFile(filepath.Join(dir, "nox.cfg"), []byte("FX_VOLUME = 100\r\nDIALOG_VOLUME = 100\r\nMUSIC_VOLUME = 100\r\n"), 0644)
-	_ = os.Setenv("NOX_DATA", dir)
-	_ = os.Setenv("NOX_DATA_DIR", dir)
-	_ = os.Setenv("HOME", dir)
-	_ = os.Setenv("XDG_CONFIG_HOME", dir)
-	_ = os.Setenv("ALSOFT_DRIVERS", "sdl2")
-	_ = os.Setenv("GODEBUG", "asyncpreemptoff=1,cgocheck=0")
-	_ = os.Setenv("GOMEMLIMIT", "180MiB")
-	debug.SetGCPercent(20)
-	debug.SetTraceback("all")
-	if f, err := os.Create(dir + "/engine_log.txt"); err == nil {
-		syscall.Dup2(int(f.Fd()), 1)
-		syscall.Dup2(int(f.Fd()), 2)
-		os.Stdout = f
-		os.Stderr = f
-	}
-	C._nox_install_sig()
-	args := make([]string, int(argc))
-	ptr := (*[1 << 16]*C.char)(unsafe.Pointer(argv))[:argc:argc]
-	for i, s := range ptr {
-		args[i] = C.GoString(s)
-	}
-	fmt.Println("BOOT ARGS:", args)
-	os.Args = args
-	if err := opennox.RunArgs(args); err != nil {
-		fmt.Println("ERR:", err)
-		return 1
-	}
-	return 0
-}
-func main() {}
-EOF
+    inner = fix_mem_ptrs(code[m.end():j-1])
+    out.append(f"((({tname}*)({fn}({inner})))->v)")
+    i = j
+  return "".join(out)
+
+for p in glob.glob("legacy/*.c"):
+  s = open(p).read()
 
 mkdir -p cmd/android_nox
 MOD=$(awk '/^module /{print $2; exit}' go.mod)

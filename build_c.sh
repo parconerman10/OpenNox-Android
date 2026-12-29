@@ -25,6 +25,22 @@ for p in glob.glob("vendor/**/go-gl/gl/**/procaddr.go", recursive=True):
   txt = open(p).read().replace("return fmt.Errorf", "// ignore: _ = fmt.Errorf")
   open(p, "w").write(txt)
 
+# Track menu: true vs menu: false so Android knows Main Menu vs In-Game!
+for p in glob.glob("**/*.go", recursive=True):
+  if os.path.isfile(p) and not p.startswith("vendor/"):
+    vtxt = open(p).read()
+    if "mode switch:" in vtxt and "nox_set_in_game" not in vtxt:
+      vtxt = vtxt.replace("package ", "/*\nextern void nox_set_in_game(int in_game);\n*/\nimport \"C\"\npackage ", 1)
+      # Fix import order: put import "C" right after package line
+      vtxt = re.sub(r'/\*\nextern void nox_set_in_game\(int in_game\);\n\*/\nimport "C"\n(package \w+\n)', r'\1/*\nextern void nox_set_in_game(int in_game);\n*/\nimport "C"\n', vtxt, count=1)
+      vtxt = re.sub(
+          r'("mode switch:[^"]*",[^\n]+)',
+          r'\1\n\tif menu { C.nox_set_in_game(0) } else { C.nox_set_in_game(1) }',
+          vtxt,
+          count=1,
+      )
+      open(p, "w").write(vtxt)
+
 inp_go = "client/input/input.go"
 mouse_go = "client/input/mouse.go"
 if os.path.isfile(inp_go) and os.path.isfile(mouse_go):
@@ -43,6 +59,16 @@ if os.path.isfile(inp_go) and os.path.isfile(mouse_go):
   k_left = "keybind." + kl.group(1)
   e_down = "keybind." + ev_dn.group(1) if ev_dn else "keybind.Event(1)"
   e_up = "keybind." + ev_up.group(1) if ev_up else "keybind.Event(0)"
+
+  # Also inspect how MoveForward is triggered in client/input!
+  for fn in sorted(os.listdir("client/input")):
+    if fn.endswith(".go"):
+      ftxt = open(os.path.join("client/input", fn)).read()
+      if "MoveForward" in ftxt or "MouseAction" in ftxt:
+        print("=== FOUND IN", fn, "===")
+        for ln in ftxt.splitlines():
+          if any(w in ln for w in ("MoveForward", "MouseAction", "MouseRight", "Action", "nox_client_mouse")):
+            print("  ", ln)
 
   m_r = re.search(r"\b(\w*Right\w*)\s*MouseButton\b", mtxt)
   m_l = re.search(r"\b(\w*Left\w*)\s*MouseButton\b", mtxt)
@@ -93,12 +119,12 @@ import "C"
         itxt,
         count=1,
     )
-    # Prevent nox_client_readMouseBuffer_4306A0 from overwriting controller cursor/buttons!
     itxt = itxt.replace(
         "if h.m.nox_client_readMouseBuffer_4306A0(h.nox_input_seq, true) {",
         "if !h.noxPrevRmb && !h.noxPrevLmb && h.m.nox_client_readMouseBuffer_4306A0(h.nox_input_seq, true) {",
         1,
     )
+    # Trigger MoveForward / Action every tick while held + on transition!
     tick_hook = f'''
 	var dAct, dTx, dTy, dRmb, dLmb C.int
 	C.nox_get_direct_state(&dAct, &dTx, &dTy, &dRmb, &dLmb)
@@ -111,6 +137,7 @@ import "C"
 			_ = mst
 			ev := {struct_lit}
 			h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &ev, pos, mb)
+			h.m.MouseAction({k_right}, {e_down})
 		}}
 		if dLmb != 0 {{
 			mb := {btn_l}
@@ -118,37 +145,32 @@ import "C"
 			_ = mst
 			ev := {struct_lit}
 			h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &ev, pos, mb)
+			h.m.MouseAction({k_left}, {e_down})
 		}}
 	}}
 	if (dRmb != 0) != h.noxPrevRmb {{
 		h.noxPrevRmb = (dRmb != 0)
-		ev := {e_up}
-		mb := {btn_r}
-		mst := {st_up}
-		if h.noxPrevRmb {{
-			ev = {e_down}
-			mst = {st_dn}
+		if !h.noxPrevRmb {{
+			mb := {btn_r}
+			mst := {st_up}
+			_ = mst
+			pos := image.Point{{X: int(dTx), Y: int(dTy)}}
+			stEv := {struct_lit}
+			h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &stEv, pos, mb)
+			h.m.MouseAction({k_right}, {e_up})
 		}}
-		_ = mst
-		pos := image.Point{{X: int(dTx), Y: int(dTy)}}
-		stEv := {struct_lit}
-		h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &stEv, pos, mb)
-		h.m.MouseAction({k_right}, ev)
 	}}
 	if (dLmb != 0) != h.noxPrevLmb {{
 		h.noxPrevLmb = (dLmb != 0)
-		ev := {e_up}
-		mb := {btn_l}
-		mst := {st_up}
-		if h.noxPrevLmb {{
-			ev = {e_down}
-			mst = {st_dn}
+		if !h.noxPrevLmb {{
+			mb := {btn_l}
+			mst := {st_up}
+			_ = mst
+			pos := image.Point{{X: int(dTx), Y: int(dTy)}}
+			stEv := {struct_lit}
+			h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &stEv, pos, mb)
+			h.m.MouseAction({k_left}, {e_up})
 		}}
-		_ = mst
-		pos := image.Point{{X: int(dTx), Y: int(dTy)}}
-		stEv := {struct_lit}
-		h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &stEv, pos, mb)
-		h.m.MouseAction({k_left}, ev)
 	}}
 '''
     itxt = itxt.replace("type Handler struct {", "type Handler struct {\n\tnoxPrevRmb bool\n\tnoxPrevLmb bool", 1)
@@ -479,6 +501,14 @@ static volatile int g_dir_x = 666;
 static volatile int g_dir_y = 290;
 static volatile int g_dir_rmb = 0;
 static volatile int g_dir_lmb = 0;
+static volatile int g_in_game = 0;
+
+void nox_set_in_game(int in_game) { g_in_game = in_game; }
+
+JNIEXPORT jint JNICALL
+Java_com_opennox_android_TouchOverlayView_nativeIsInGame(JNIEnv* env, jclass cls) {
+    return g_in_game;
+}
 
 void nox_get_direct_state(int *active, int *x, int *y, int *rmb, int *lmb) {
     *active = g_dir_act;
@@ -584,3 +614,4 @@ export CXX="$TC/armv7a-linux-androideabi24-clang++"
 export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O0 -D_FORTIFY_SOURCE=0 -Wno-everything"
 export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
 go build -mod=vendor -buildmode=c-shared -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
+

@@ -29,6 +29,9 @@ inp_go = "client/input/input.go"
 mouse_go = "client/input/mouse.go"
 if os.path.isfile(inp_go) and os.path.isfile(mouse_go):
   mtxt = open(mouse_go).read()
+  print("=== FULL MOUSE.GO HEAD ===")
+  print("\n".join(mtxt.splitlines()[:120]))
+
   kb_all = ""
   for kf in glob.glob("**/*.go", recursive=True):
     if "/keybind/" in kf.replace("\\", "/"):
@@ -44,15 +47,22 @@ if os.path.isfile(inp_go) and os.path.isfile(mouse_go):
   e_down = "keybind." + ev_dn.group(1) if ev_dn else "keybind.Event(1)"
   e_up = "keybind." + ev_up.group(1) if ev_up else "keybind.Event(0)"
 
+  # Find exact MouseState constants in mouse.go (e.g., MouseDown, MouseUp, MouseHold)
+  ms_consts = re.findall(r"^\s*(\w+)\s*MouseState\b", mtxt, re.M)
+  if not ms_consts:
+    ms_block = re.search(r"const\s*\(([^)]*MouseState[^)]*)\)", mtxt, re.S)
+    if ms_block:
+      ms_consts = re.findall(r"^\s*(\w+)", ms_block.group(1), re.M)
+  print("MOUSE_STATE_CONSTS:", ms_consts)
+
+  st_dn = next((c for c in ms_consts if "Down" in c or "Hold" in c or "Press" in c), "MouseState(2)")
+  st_up = next((c for c in ms_consts if "Up" in c or "Release" in c), "MouseState(1)")
   m_r = re.search(r"\b(\w*Right\w*)\s*MouseButton\b", mtxt)
   m_l = re.search(r"\b(\w*Left\w*)\s*MouseButton\b", mtxt)
-  m_dn = re.search(r"\b(\w*Down\w*)\s*MouseState\b", mtxt)
-  m_up = re.search(r"\b(\w*Up\w*)\s*MouseState\b", mtxt)
-  m_st = re.search(r"type noxMouseStateInt struct\s*\{([^}]+)\}", mtxt)
   btn_r = m_r.group(1) if m_r else "NOX_MOUSE_RIGHT"
   btn_l = m_l.group(1) if m_l else "NOX_MOUSE_LEFT"
-  st_dn = m_dn.group(1) if m_dn else "MouseState(1)"
-  st_up = m_up.group(1) if m_up else "MouseState(2)"
+
+  m_st = re.search(r"type noxMouseStateInt struct\s*\{([^}]+)\}", mtxt)
   st_fields = m_st.group(1).strip().splitlines() if m_st else []
   lit_parts = []
   for fl in st_fields:
@@ -68,6 +78,13 @@ if os.path.isfile(inp_go) and os.path.isfile(mouse_go):
       elif "Point" in ftype:
         lit_parts.append(f"{fname}: pos")
   struct_lit = "noxMouseStateInt{" + ", ".join(lit_parts) + "}"
+
+  # Also check how client/input binds & executes "MoveForward"
+  for fn in sorted(os.listdir("client/input")):
+    if fn.endswith(".go") and fn not in ("input.go", "mouse.go"):
+      ftxt = open(os.path.join("client/input", fn)).read()
+      print("=== FILE:", fn, "===")
+      print("\n".join(ftxt.splitlines()[:80]))
 
   itxt = open(inp_go).read()
   if "nox_get_direct_state" not in itxt:

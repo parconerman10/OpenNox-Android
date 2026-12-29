@@ -116,7 +116,6 @@ import "C"
     itxt = itxt.replace('"unfocused"', '"focused_forced"')
     itxt = re.sub(r"(\w+\.focused\s*=\s*)false", r"\1true", itxt)
     open(inp_go, "w").write(itxt)
-
 for p in glob.glob("vendor/**/sdl/events.go", recursive=True):
   et = open(p).read()
   if "func PeepEvents(" in et and "noxPollInjected" not in et:
@@ -306,6 +305,39 @@ for p in glob.glob("legacy/*.c"):
   s = open(p).read()
   s2 = fix_mem_ptrs(fix_casts(s))
   if s2 != s:
+    open(p, "w").write(packed_hdr + s2)
+EOF
+python3 patch.py
+
+mkdir -p cmd/android_nox
+cat << 'EOF' > cmd/android_nox/crash.h
+#define _GNU_SOURCE
+#include <signal.h>
+#include <stdio.h>
+#include <unistd.h>
+#include <dlfcn.h>
+#include <ucontext.h>
+static void _nox_siginfo(int sig, siginfo_t *info, void *uctx) {
+  Dl_info dli;
+  void *addr = info ? info->si_addr : 0;
+  ucontext_t *uc = (ucontext_t *)uctx;
+  void *pc = uc ? (void *)uc->uc_mcontext.arm_pc : 0;
+  dprintf(2, "\n=== NATIVE CRASH SIGNAL %d at addr=%p pc=%p code=%d ===\n", sig, addr, pc, info ? info->si_code : 0);
+  if (pc && dladdr(pc, &dli) && dli.dli_sname) {
+    dprintf(2, "PC SYMBOL: %s + 0x%x\n", dli.dli_sname, (unsigned)((char*)pc - (char*)dli.dli_saddr));
+  }
+  _exit(128 + sig);
+}
+static void _nox_install_sig(void) {
+  struct sigaction sa;
+  sa.sa_sigaction = _nox_siginfo;
+  sigemptyset(&sa.sa_mask);
+  sa.sa_flags = SA_SIGINFO;
+  sigaction(SIGSEGV, &sa, NULL);
+  sigaction(SIGABRT, &sa, NULL);
+  sigaction(SIGBUS, &sa, NULL);
+}
+EOF
 mkdir -p cmd/android_nox
 MOD=$(awk '/^module /{print $2; exit}' go.mod)
 cat << EOF > cmd/android_nox/main.go

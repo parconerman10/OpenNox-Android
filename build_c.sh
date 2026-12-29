@@ -25,22 +25,6 @@ for p in glob.glob("vendor/**/go-gl/gl/**/procaddr.go", recursive=True):
   txt = open(p).read().replace("return fmt.Errorf", "// ignore: _ = fmt.Errorf")
   open(p, "w").write(txt)
 
-# Track menu: true vs menu: false so Android knows Main Menu vs In-Game!
-for p in glob.glob("**/*.go", recursive=True):
-  if os.path.isfile(p) and not p.startswith("vendor/"):
-    vtxt = open(p).read()
-    if "mode switch:" in vtxt and "nox_set_in_game" not in vtxt:
-      vtxt = vtxt.replace("package ", "/*\nextern void nox_set_in_game(int in_game);\n*/\nimport \"C\"\npackage ", 1)
-      # Fix import order: put import "C" right after package line
-      vtxt = re.sub(r'/\*\nextern void nox_set_in_game\(int in_game\);\n\*/\nimport "C"\n(package \w+\n)', r'\1/*\nextern void nox_set_in_game(int in_game);\n*/\nimport "C"\n', vtxt, count=1)
-      vtxt = re.sub(
-          r'("mode switch:[^"]*",[^\n]+)',
-          r'\1\n\tif menu { C.nox_set_in_game(0) } else { C.nox_set_in_game(1) }',
-          vtxt,
-          count=1,
-      )
-      open(p, "w").write(vtxt)
-
 inp_go = "client/input/input.go"
 mouse_go = "client/input/mouse.go"
 if os.path.isfile(inp_go) and os.path.isfile(mouse_go):
@@ -60,23 +44,13 @@ if os.path.isfile(inp_go) and os.path.isfile(mouse_go):
   e_down = "keybind." + ev_dn.group(1) if ev_dn else "keybind.Event(1)"
   e_up = "keybind." + ev_up.group(1) if ev_up else "keybind.Event(0)"
 
-  # Also inspect how MoveForward is triggered in client/input!
-  for fn in sorted(os.listdir("client/input")):
-    if fn.endswith(".go"):
-      ftxt = open(os.path.join("client/input", fn)).read()
-      if "MoveForward" in ftxt or "MouseAction" in ftxt:
-        print("=== FOUND IN", fn, "===")
-        for ln in ftxt.splitlines():
-          if any(w in ln for w in ("MoveForward", "MouseAction", "MouseRight", "Action", "nox_client_mouse")):
-            print("  ", ln)
-
   m_r = re.search(r"\b(\w*Right\w*)\s*MouseButton\b", mtxt)
   m_l = re.search(r"\b(\w*Left\w*)\s*MouseButton\b", mtxt)
   m_dn = re.search(r"\b(\w*Down\w*)\s*MouseState\b", mtxt)
   m_up = re.search(r"\b(\w*Up\w*)\s*MouseState\b", mtxt)
   m_st = re.search(r"type noxMouseStateInt struct\s*\{([^}]+)\}", mtxt)
-  btn_r = m_r.group(1) if m_r else "MouseButton(2)"
-  btn_l = m_l.group(1) if m_l else "MouseButton(1)"
+  btn_r = m_r.group(1) if m_r else "NOX_MOUSE_RIGHT"
+  btn_l = m_l.group(1) if m_l else "NOX_MOUSE_LEFT"
   st_dn = m_dn.group(1) if m_dn else "MouseState(1)"
   st_up = m_up.group(1) if m_up else "MouseState(2)"
   st_fields = m_st.group(1).strip().splitlines() if m_st else []
@@ -124,7 +98,6 @@ import "C"
         "if !h.noxPrevRmb && !h.noxPrevLmb && h.m.nox_client_readMouseBuffer_4306A0(h.nox_input_seq, true) {",
         1,
     )
-    # Trigger MoveForward / Action every tick while held + on transition!
     tick_hook = f'''
 	var dAct, dTx, dTy, dRmb, dLmb C.int
 	C.nox_get_direct_state(&dAct, &dTx, &dTy, &dRmb, &dLmb)
@@ -137,6 +110,7 @@ import "C"
 			_ = mst
 			ev := {struct_lit}
 			h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &ev, pos, mb)
+			h.m.nox_client_mouseBtnStateFinal(pos, mb)
 			h.m.MouseAction({k_right}, {e_down})
 		}}
 		if dLmb != 0 {{
@@ -145,6 +119,7 @@ import "C"
 			_ = mst
 			ev := {struct_lit}
 			h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &ev, pos, mb)
+			h.m.nox_client_mouseBtnStateFinal(pos, mb)
 			h.m.MouseAction({k_left}, {e_down})
 		}}
 	}}
@@ -157,6 +132,7 @@ import "C"
 			pos := image.Point{{X: int(dTx), Y: int(dTy)}}
 			stEv := {struct_lit}
 			h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &stEv, pos, mb)
+			h.m.nox_client_mouseBtnStateFinal(pos, mb)
 			h.m.MouseAction({k_right}, {e_up})
 		}}
 	}}
@@ -169,6 +145,7 @@ import "C"
 			pos := image.Point{{X: int(dTx), Y: int(dTy)}}
 			stEv := {struct_lit}
 			h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &stEv, pos, mb)
+			h.m.nox_client_mouseBtnStateFinal(pos, mb)
 			h.m.MouseAction({k_left}, {e_up})
 		}}
 	}}
@@ -614,4 +591,3 @@ export CXX="$TC/armv7a-linux-androideabi24-clang++"
 export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O0 -D_FORTIFY_SOURCE=0 -Wno-everything"
 export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
 go build -mod=vendor -buildmode=c-shared -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
-

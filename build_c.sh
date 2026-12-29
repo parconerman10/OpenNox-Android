@@ -99,7 +99,7 @@ import "C"
 		if h.noxPrevLmb {{
 			mst = {st_dn}
 		}}
-			_ = mst
+        _ = mst
 		pos := image.Point{{X: int(dTx), Y: int(dTy)}}
 		ev := {struct_lit}
 		h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &ev, pos, mb)

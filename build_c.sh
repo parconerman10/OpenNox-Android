@@ -29,31 +29,10 @@ inp_go = "client/input/input.go"
 mouse_go = "client/input/mouse.go"
 if os.path.isfile(inp_go) and os.path.isfile(mouse_go):
   mtxt = open(mouse_go).read()
-  m_r = re.search(r"\b(\w*Right\w*)\s*MouseButton\b", mtxt)
-  m_l = re.search(r"\b(\w*Left\w*)\s*MouseButton\b", mtxt)
-  m_dn = re.search(r"\b(\w*Down\w*)\s*MouseState\b", mtxt)
-  m_up = re.search(r"\b(\w*Up\w*)\s*MouseState\b", mtxt)
-  m_st = re.search(r"type noxMouseStateInt struct\s*\{([^}]+)\}", mtxt)
-  btn_r = m_r.group(1) if m_r else "MouseButton(2)"
-  btn_l = m_l.group(1) if m_l else "MouseButton(1)"
-  st_dn = m_dn.group(1) if m_dn else "MouseState(1)"
-  st_up = m_up.group(1) if m_up else "MouseState(2)"
-  st_fields = m_st.group(1).strip().splitlines() if m_st else []
-
-  lit_parts = []
-  for fl in st_fields:
-    parts = fl.strip().split()
-    if len(parts) >= 2:
-      fname, ftype = parts[0], parts[1]
-      if "MouseButton" in ftype:
-        lit_parts.append(f"{fname}: mb")
-      elif "MouseStateCode" in ftype:
-        lit_parts.append(f"{fname}: ToMouseState(mb, mst)")
-      elif "MouseState" in ftype:
-        lit_parts.append(f"{fname}: mst")
-      elif "Point" in ftype:
-        lit_parts.append(f"{fname}: pos")
-  struct_lit = "noxMouseStateInt{" + ", ".join(lit_parts) + "}"
+  print("=== MOUSE.GO SNIPPET ===")
+  for line in mtxt.splitlines():
+    if any(k in line for k in ("KeyMouse", "EventDown", "EventUp", "MouseAction", "SetMousePos", "ChangeMousePos")):
+      print("  ", line)
 
   itxt = open(inp_go).read()
   if "nox_get_direct_state" not in itxt:
@@ -63,6 +42,12 @@ extern void nox_get_direct_state(int *active, int *x, int *y, int *rmb, int *lmb
 import "C"
 '''
     itxt = itxt.replace("package input\n", "package input\n\n" + c_bridge, 1)
+    if '"https://github.com"' not in itxt and "keybind." not in itxt:
+      # Check how keybind is imported in mouse.go
+      kb_imp = re.search(r'"[^"]+/keybind"', mtxt)
+      if kb_imp:
+        itxt = itxt.replace("import (\n", "import (\n\t" + kb_imp.group(0) + "\n", 1)
+
     itxt = re.sub(
         r"(func \(h \*Handler\) GetMousePos\(\) image\.Point \{)",
         r"\1\n\tvar act, tx, ty, rmb, lmb C.int\n\tC.nox_get_direct_state(&act, &tx, &ty, &rmb, &lmb)\n\tif act != 0 || lmb != 0 {\n\t\treturn image.Point{X: int(tx), Y: int(ty)}\n\t}",
@@ -75,36 +60,30 @@ import "C"
         itxt,
         count=1,
     )
-    tick_hook = f'''
+    tick_hook = '''
 	var dAct, dTx, dTy, dRmb, dLmb C.int
 	C.nox_get_direct_state(&dAct, &dTx, &dTy, &dRmb, &dLmb)
-	if dAct != 0 || dLmb != 0 {{
-		h.ChangeMousePos(image.Point{{X: int(dTx), Y: int(dTy)}}, true)
-	}}
-	if (dRmb != 0) != h.noxPrevRmb {{
+	if dAct != 0 || dLmb != 0 {
+		cur := h.GetMousePos()
+		_ = cur
+		h.ChangeMousePos(image.Point{X: int(dTx), Y: int(dTy)}, true)
+	}
+	if (dRmb != 0) != h.noxPrevRmb {
 		h.noxPrevRmb = (dRmb != 0)
-		mb := {btn_r}
-		mst := {st_up}
-		if h.noxPrevRmb {{
-			mst = {st_dn}
-		}}
-		_ = mst
-		pos := image.Point{{X: int(dTx), Y: int(dTy)}}
-		ev := {struct_lit}
-		h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &ev, pos, mb)
-	}}
-	if (dLmb != 0) != h.noxPrevLmb {{
+		ev := keybind.EventUp
+		if h.noxPrevRmb {
+			ev = keybind.EventDown
+		}
+		h.m.MouseAction(keybind.KeyMouseRight, ev)
+	}
+	if (dLmb != 0) != h.noxPrevLmb {
 		h.noxPrevLmb = (dLmb != 0)
-		mb := {btn_l}
-		mst := {st_up}
-		if h.noxPrevLmb {{
-			mst = {st_dn}
-		}}
-		_ = mst
-		pos := image.Point{{X: int(dTx), Y: int(dTy)}}
-		ev := {struct_lit}
-		h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &ev, pos, mb)
-	}}
+		ev := keybind.EventUp
+		if h.noxPrevLmb {
+			ev = keybind.EventDown
+		}
+		h.m.MouseAction(keybind.KeyMouseLeft, ev)
+	}
 '''
     itxt = itxt.replace("type Handler struct {", "type Handler struct {\n\tnoxPrevRmb bool\n\tnoxPrevLmb bool", 1)
     itxt = re.sub(

@@ -29,26 +29,45 @@ inp_go = "client/input/input.go"
 mouse_go = "client/input/mouse.go"
 if os.path.isfile(inp_go) and os.path.isfile(mouse_go):
   mtxt = open(mouse_go).read()
-  # Search ALL .go files (including vendor/) for package keybind
   kb_all = ""
   for kf in glob.glob("**/*.go", recursive=True):
     if "/keybind/" in kf.replace("\\", "/"):
       kb_all += "\n" + open(kf).read()
-  print("=== KEYBIND DEFINITIONS ===")
-  for line in kb_all.splitlines():
-    if "Mouse" in line or "Event" in line or "Press" in line or "Down" in line:
-      print("  ", line)
 
   kr = re.search(r"\b(Key\w*Mouse\w*Right\w*|Key\w*Right\w*Mouse\w*)\b", kb_all)
   kl = re.search(r"\b(Key\w*Mouse\w*Left\w*|Key\w*Left\w*Mouse\w*)\b", kb_all)
   ev_dn = re.search(r"\b(Event\w*Down\w*|Event\w*Press\w*|Press|Down)\s*(?:Event)?\s*=", kb_all)
   ev_up = re.search(r"\b(Event\w*Up\w*|Event\w*Release\w*|Release|Up)\s*(?:Event)?\s*=", kb_all)
-  assert kr and kl, f"Could not find Mouse keybind constants in {len(kb_all)} bytes of keybind/*.go"
+  assert kr and kl, "Could not find Mouse keybind constants"
   k_right = "keybind." + kr.group(1)
   k_left = "keybind." + kl.group(1)
   e_down = "keybind." + ev_dn.group(1) if ev_dn else "keybind.Event(1)"
   e_up = "keybind." + ev_up.group(1) if ev_up else "keybind.Event(0)"
-  print("LOCKED KEYBIND:", k_right, k_left, e_down, e_up)
+
+  m_r = re.search(r"\b(\w*Right\w*)\s*MouseButton\b", mtxt)
+  m_l = re.search(r"\b(\w*Left\w*)\s*MouseButton\b", mtxt)
+  m_dn = re.search(r"\b(\w*Down\w*)\s*MouseState\b", mtxt)
+  m_up = re.search(r"\b(\w*Up\w*)\s*MouseState\b", mtxt)
+  m_st = re.search(r"type noxMouseStateInt struct\s*\{([^}]+)\}", mtxt)
+  btn_r = m_r.group(1) if m_r else "MouseButton(2)"
+  btn_l = m_l.group(1) if m_l else "MouseButton(1)"
+  st_dn = m_dn.group(1) if m_dn else "MouseState(1)"
+  st_up = m_up.group(1) if m_up else "MouseState(2)"
+  st_fields = m_st.group(1).strip().splitlines() if m_st else []
+  lit_parts = []
+  for fl in st_fields:
+    parts = fl.strip().split()
+    if len(parts) >= 2:
+      fname, ftype = parts[0], parts[1]
+      if "MouseButton" in ftype:
+        lit_parts.append(f"{fname}: mb")
+      elif "MouseStateCode" in ftype:
+        lit_parts.append(f"{fname}: ToMouseState(mb, mst)")
+      elif "MouseState" in ftype:
+        lit_parts.append(f"{fname}: mst")
+      elif "Point" in ftype:
+        lit_parts.append(f"{fname}: pos")
+  struct_lit = "noxMouseStateInt{" + ", ".join(lit_parts) + "}"
 
   itxt = open(inp_go).read()
   if "nox_get_direct_state" not in itxt:
@@ -74,29 +93,62 @@ import "C"
         itxt,
         count=1,
     )
+    # Prevent nox_client_readMouseBuffer_4306A0 from overwriting controller cursor/buttons!
+    itxt = itxt.replace(
+        "if h.m.nox_client_readMouseBuffer_4306A0(h.nox_input_seq, true) {",
+        "if !h.noxPrevRmb && !h.noxPrevLmb && h.m.nox_client_readMouseBuffer_4306A0(h.nox_input_seq, true) {",
+        1,
+    )
     tick_hook = f'''
 	var dAct, dTx, dTy, dRmb, dLmb C.int
 	C.nox_get_direct_state(&dAct, &dTx, &dTy, &dRmb, &dLmb)
-	if dAct != 0 || dLmb != 0 {{
-		h.ChangeMousePos(image.Point{{X: int(dTx), Y: int(dTy)}}, true)
+	if dAct != 0 || dRmb != 0 || dLmb != 0 {{
+		pos := image.Point{{X: int(dTx), Y: int(dTy)}}
+		h.ChangeMousePos(pos, true)
+		if dRmb != 0 {{
+			mb := {btn_r}
+			mst := {st_dn}
+			_ = mst
+			ev := {struct_lit}
+			h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &ev, pos, mb)
+		}}
+		if dLmb != 0 {{
+			mb := {btn_l}
+			mst := {st_dn}
+			_ = mst
+			ev := {struct_lit}
+			h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &ev, pos, mb)
+		}}
 	}}
 	if (dRmb != 0) != h.noxPrevRmb {{
 		h.noxPrevRmb = (dRmb != 0)
 		ev := {e_up}
+		mb := {btn_r}
+		mst := {st_up}
 		if h.noxPrevRmb {{
 			ev = {e_down}
+			mst = {st_dn}
 		}}
-		ok := h.m.MouseAction({k_right}, ev)
-		println("NOX_RMB_ACTION:", h.noxPrevRmb, ok, int(dTx), int(dTy))
+		_ = mst
+		pos := image.Point{{X: int(dTx), Y: int(dTy)}}
+		stEv := {struct_lit}
+		h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &stEv, pos, mb)
+		h.m.MouseAction({k_right}, ev)
 	}}
 	if (dLmb != 0) != h.noxPrevLmb {{
 		h.noxPrevLmb = (dLmb != 0)
 		ev := {e_up}
+		mb := {btn_l}
+		mst := {st_up}
 		if h.noxPrevLmb {{
 			ev = {e_down}
+			mst = {st_dn}
 		}}
-		ok := h.m.MouseAction({k_left}, ev)
-		println("NOX_LMB_ACTION:", h.noxPrevLmb, ok, int(dTx), int(dTy))
+		_ = mst
+		pos := image.Point{{X: int(dTx), Y: int(dTy)}}
+		stEv := {struct_lit}
+		h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &stEv, pos, mb)
+		h.m.MouseAction({k_left}, ev)
 	}}
 '''
     itxt = itxt.replace("type Handler struct {", "type Handler struct {\n\tnoxPrevRmb bool\n\tnoxPrevLmb bool", 1)

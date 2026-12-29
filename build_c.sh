@@ -29,19 +29,26 @@ inp_go = "client/input/input.go"
 mouse_go = "client/input/mouse.go"
 if os.path.isfile(inp_go) and os.path.isfile(mouse_go):
   mtxt = open(mouse_go).read()
-  # Find exact keybind constants across keybind/*.go
+  # Search ALL .go files (including vendor/) for package keybind
   kb_all = ""
-  for kf in glob.glob("**/keybind/*.go", recursive=True):
-    kb_all += "\n" + open(kf).read()
-  kr = re.search(r"\b(Key\w*Right\w*|KeyMouse\w*Right\w*)\b", kb_all)
-  kl = re.search(r"\b(Key\w*Left\w*|KeyMouse\w*Left\w*)\b", kb_all)
-  ev_dn = re.search(r"\b(Event\w*Down\w*|Event\w*Press\w*|Press|Down)\s*Event\b", kb_all)
-  ev_up = re.search(r"\b(Event\w*Up\w*|Event\w*Release\w*|Release|Up)\s*Event\b", kb_all)
-  k_right = "keybind." + kr.group(1) if kr else "keybind.Key(0)"
-  k_left = "keybind." + kl.group(1) if kl else "keybind.Key(0)"
+  for kf in glob.glob("**/*.go", recursive=True):
+    if "/keybind/" in kf.replace("\\", "/"):
+      kb_all += "\n" + open(kf).read()
+  print("=== KEYBIND DEFINITIONS ===")
+  for line in kb_all.splitlines():
+    if "Mouse" in line or "Event" in line or "Press" in line or "Down" in line:
+      print("  ", line)
+
+  kr = re.search(r"\b(Key\w*Mouse\w*Right\w*|Key\w*Right\w*Mouse\w*)\b", kb_all)
+  kl = re.search(r"\b(Key\w*Mouse\w*Left\w*|Key\w*Left\w*Mouse\w*)\b", kb_all)
+  ev_dn = re.search(r"\b(Event\w*Down\w*|Event\w*Press\w*|Press|Down)\s*(?:Event)?\s*=", kb_all)
+  ev_up = re.search(r"\b(Event\w*Up\w*|Event\w*Release\w*|Release|Up)\s*(?:Event)?\s*=", kb_all)
+  assert kr and kl, f"Could not find Mouse keybind constants in {len(kb_all)} bytes of keybind/*.go"
+  k_right = "keybind." + kr.group(1)
+  k_left = "keybind." + kl.group(1)
   e_down = "keybind." + ev_dn.group(1) if ev_dn else "keybind.Event(1)"
   e_up = "keybind." + ev_up.group(1) if ev_up else "keybind.Event(0)"
-  print("DETECTED KEYBIND:", k_right, k_left, e_down, e_up)
+  print("LOCKED KEYBIND:", k_right, k_left, e_down, e_up)
 
   itxt = open(inp_go).read()
   if "nox_get_direct_state" not in itxt:
@@ -79,7 +86,8 @@ import "C"
 		if h.noxPrevRmb {{
 			ev = {e_down}
 		}}
-		h.m.MouseAction({k_right}, ev)
+		ok := h.m.MouseAction({k_right}, ev)
+		println("NOX_RMB_ACTION:", h.noxPrevRmb, ok, int(dTx), int(dTy))
 	}}
 	if (dLmb != 0) != h.noxPrevLmb {{
 		h.noxPrevLmb = (dLmb != 0)
@@ -87,7 +95,8 @@ import "C"
 		if h.noxPrevLmb {{
 			ev = {e_down}
 		}}
-		h.m.MouseAction({k_left}, ev)
+		ok := h.m.MouseAction({k_left}, ev)
+		println("NOX_LMB_ACTION:", h.noxPrevLmb, ok, int(dTx), int(dTy))
 	}}
 '''
     itxt = itxt.replace("type Handler struct {", "type Handler struct {\n\tnoxPrevRmb bool\n\tnoxPrevLmb bool", 1)

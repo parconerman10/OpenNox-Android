@@ -88,6 +88,7 @@ import "C"
 		if h.noxPrevRmb {{
 			mst = {st_dn}
 		}}
+		_ = mst
 		pos := image.Point{{X: int(dTx), Y: int(dTy)}}
 		ev := {struct_lit}
 		h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &ev, pos, mb)
@@ -99,7 +100,7 @@ import "C"
 		if h.noxPrevLmb {{
 			mst = {st_dn}
 		}}
-        _ = mst
+		_ = mst
 		pos := image.Point{{X: int(dTx), Y: int(dTy)}}
 		ev := {struct_lit}
 		h.m.nox_client_mouseBtnStateApply(h.CurrentSeq(), &ev, pos, mb)
@@ -305,10 +306,6 @@ for p in glob.glob("legacy/*.c"):
   s = open(p).read()
   s2 = fix_mem_ptrs(fix_casts(s))
   if s2 != s:
-    open(p, "w").write(packed_hdr + s2)
-EOF
-python3 patch.py
-
 mkdir -p cmd/android_nox
 MOD=$(awk '/^module /{print $2; exit}' go.mod)
 cat << EOF > cmd/android_nox/main.go
@@ -510,4 +507,3 @@ export CXX="$TC/armv7a-linux-androideabi24-clang++"
 export CGO_CFLAGS="-I${ROOT}/native-deps/include -I${ROOT}/SDL2/include -I${ROOT}/openal-soft/include -I${ROOT}/openal-soft/include/AL -std=gnu11 -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -mno-unaligned-access -fno-builtin-memcpy -fno-vectorize -fno-slp-vectorize -O0 -D_FORTIFY_SOURCE=0 -Wno-everything"
 export CGO_LDFLAGS="-L${ROOT}/app/src/main/jniLibs/armeabi-v7a -lSDL2 -lopenal -llog -landroid -lGLESv3 -lGLESv2 -lEGL -lOpenSLES"
 go build -mod=vendor -buildmode=c-shared -o "${ROOT}/app/src/main/jniLibs/armeabi-v7a/libopennox.so" ./cmd/android_nox
-    
